@@ -1,8 +1,14 @@
 import { Icon } from '../components/ui/Icon'
 import { PageHeader } from '../components/ui/PageHeader'
-import type { ViewKey } from '../types/navigation'
+import type { WorkspaceViewKey } from '../types/navigation'
 
-const pageDetails: Record<Exclude<ViewKey, 'landing'>, { title: string; description: string; icon: 'clipboard' | 'file' | 'settings'; message: string }> = {
+const pageDetails: Record<WorkspaceViewKey, { title: string; description: string; icon: 'clipboard' | 'file' | 'grid' | 'settings'; message: string }> = {
+  dashboard: {
+    title: 'Dashboard',
+    description: 'Review assessment activity and open reports from the desktop workspace.',
+    icon: 'grid',
+    message: 'Assessments started in the VISTA mobile app will appear here.',
+  },
   assessments: {
     title: 'Assessments',
     description: 'Capture site conditions, review detected hazards, and prepare a HIRADC draft.',
@@ -23,20 +29,35 @@ const pageDetails: Record<Exclude<ViewKey, 'landing'>, { title: string; descript
   },
 }
 
-export function WorkspacePage({ view }: { view: Exclude<ViewKey, 'landing'> }) {
+export function WorkspacePage({ view }: { view: WorkspaceViewKey }) {
   const page = pageDetails[view]
 
   return (
-    <div className="space-y-8">
-      <PageHeader description={page.description} title={page.title} />
-      <section className="grid min-h-[360px] place-items-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-        <div className="max-w-md">
-          <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-sky-50 text-sky-700"><Icon className="size-6" name={page.icon} /></span>
-          <h2 className="mt-5 text-lg font-semibold text-slate-900">{page.title} workspace</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-500">{page.message}</p>
-          <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-500"><Icon className="size-3.5" name="sparkles" /> Boilerplate view · ready to build</p>
-        </div>
-      </section>
+    <div className="workspace-page">
+      <PageHeader
+        action={view === 'dashboard' ? <a className="button-primary h-11 px-4" href="/app/">Open mobile app</a> : undefined}
+        description={page.description}
+        title={page.title}
+      />
+      {view === 'dashboard' ? (
+        <section aria-labelledby="empty-state-title" className="empty-state-panel">
+          <div className="empty-state-content">
+            <span className="empty-state-mark"><Icon className="size-6" name={page.icon} /></span>
+            <h2 id="empty-state-title">No assessments yet</h2>
+            <p>{page.message}</p>
+            <a className="button-secondary mt-6 h-11 px-4" href="/app/">Start a mobile assessment</a>
+          </div>
+        </section>
+      ) : (
+        <section aria-labelledby="empty-state-title" className="empty-state-panel">
+          <div className="empty-state-content">
+            <span className="empty-state-mark"><Icon className="size-6" name={page.icon} /></span>
+            <h2 id="empty-state-title">{page.title} workspace</h2>
+            <p>{page.message}</p>
+            <p className="empty-state-note"><Icon className="size-3.5 text-accent" name="sparkles" />Development view, ready to build.</p>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

@@ -1,0 +1,24 @@
+{
+  "scanned": "2026-10-28",
+  "findings": {
+    "framework": "React 19 + TypeScript with Vite 7 and Tailwind CSS 4; Vite PWA plugin",
+    "fonts": "Inter/system stack in frontend/src/index.css; no bundled font files",
+    "palette": "Tailwind slate and sky utilities with custom dark surfaces; no named design tokens",
+    "spacing": "Tailwind default spacing scale; no project extension",
+    "motion": "Tailwind transitions and animate-pulse on API checking state",
+    "material": "User supplied construction-site photo at frontend/public/vista-hazard-overlay.jpg",
+    "routes": "Single Vite page with in-app landing, assessments, reports, and settings views in frontend/src/app/App.tsx"
+  },
+  "preserve": [
+    "VISTA name and safety assessment product purpose",
+    "Existing section anchors, links, navigation destinations, handlers, and API health status",
+    "Existing Roboflow, FastAPI, and HIRADC RAG facts",
+    "User supplied hero image and its hazard overlay"
+  ],
+  "introduce": [
+    "Vantage dark steel and lime token system",
+    "Geologica type family",
+    "Photo-led split hero, ruled feature and technology ledgers, reduced-motion and focus treatments",
+    "Consistent responsive styling across landing and workspace views"
+  ]
+}

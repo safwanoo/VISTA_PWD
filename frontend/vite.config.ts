@@ -9,17 +9,29 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'pwa-icon.svg'],
+      includeAssets: ['favicon.svg', 'pwa-icon.svg', 'pwa-icon-192.png', 'pwa-icon-512.png', 'vista-hazard-overlay.jpg'],
       manifest: {
+        id: '/app/',
         name: 'VISTA — Visual Intelligence for Safety, Threats & Assessments',
         short_name: 'VISTA',
         description: 'Mobile safety assessment and HIRADC assistance for field teams.',
-        theme_color: '#0b1220',
-        background_color: '#f8fafc',
+        theme_color: '#0d151a',
+        background_color: '#0d151a',
         display: 'standalone',
-        scope: '/',
-        start_url: '/',
+        scope: '/app/',
+        start_url: '/app/',
         icons: [
+          {
+            src: '/pwa-icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+          },
+          {
+            src: '/pwa-icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
           {
             src: '/pwa-icon.svg',
             sizes: 'any',

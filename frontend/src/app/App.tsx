@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../components/layout/AppShell'
 import { LandingPage } from '../pages/LandingPage'
+import { MobileShell } from '../components/layout/MobileShell'
+import { MobileAssessmentPage } from '../pages/MobileAssessmentPage'
 import { WorkspacePage } from '../pages/WorkspacePage'
-import type { ApiStatus, ViewKey } from '../types/navigation'
+import type { ApiStatus, WorkspaceViewKey } from '../types/navigation'
+
+const workspaceRoutes: Record<string, WorkspaceViewKey> = {
+  '/dashboard': 'dashboard',
+  '/dashboard/assessments': 'assessments',
+  '/dashboard/reports': 'reports',
+  '/dashboard/settings': 'settings',
+}
+
+function normalizePath(path: string) {
+  return path.length > 1 ? path.replace(/\/+$/, '') : path
+}
 
 export default function App() {
-  const [activeView, setActiveView] = useState<ViewKey>('landing')
+  const [pathname, setPathname] = useState(() => normalizePath(window.location.pathname))
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
 
   const checkApi = useCallback(async () => {
@@ -22,12 +35,52 @@ export default function App() {
     void checkApi()
   }, [checkApi])
 
-  if (activeView === 'landing') {
-    return <LandingPage apiStatus={apiStatus} onOpenWorkspace={() => setActiveView('assessments')} />
+  const navigate = useCallback((path: string, replace = false) => {
+    const nextPath = normalizePath(path)
+    if (normalizePath(window.location.pathname) !== nextPath) {
+      if (replace) window.history.replaceState(null, '', nextPath)
+      else window.history.pushState(null, '', nextPath)
+    }
+    setPathname(nextPath)
+    window.scrollTo(0, 0)
+  }, [])
+
+  useEffect(() => {
+    const handlePopState = () => setPathname(normalizePath(window.location.pathname))
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  if (pathname === '/') {
+    return <LandingPage apiStatus={apiStatus} onOpenDashboard={() => navigate('/dashboard')} />
+  }
+
+  if (pathname === '/app') 
+    return (
+    <MobileShell activeView="Home" apiStatus={apiStatus} onNavigate={() => {}}>
+      <MobileAssessmentPage apiStatus={apiStatus} />
+    </MobileShell>
+    )
+
+  const activeView = workspaceRoutes[pathname] ?? null
+  if (!activeView) {
+    return (
+      <main className="workspace-main">
+        <section className="empty-state-panel">
+          <div className="empty-state-content">
+            <h1>Page not found</h1>
+            <p>This VISTA address does not match a page.</p>
+            <button className="button-primary mt-6 h-11 px-5" onClick={() => navigate('/')} type="button">
+              Return to VISTA home
+            </button>
+          </div>
+        </section>
+      </main>
+    )
   }
 
   return (
-    <AppShell activeView={activeView} apiStatus={apiStatus} onNavigate={setActiveView}>
+    <AppShell activeView={activeView} apiStatus={apiStatus} onNavigate={(view) => navigate(view === 'dashboard' ? '/dashboard' : `/dashboard/${view}`)}>
       <WorkspacePage view={activeView} />
     </AppShell>
   )

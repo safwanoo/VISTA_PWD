@@ -1,0 +1,29 @@
+[
+  {
+    "date": "2026-10-28",
+    "mode": "redesign",
+    "depth": "full",
+    "scope": "site",
+    "shape": "Split stage with ruled feature ledger",
+    "theme": "Vantage",
+    "axes": "dark steel / Geologica / chromatic lime",
+    "hero": "Split stage, headline left and supplied worksite photo right",
+    "nav": "Wordmark, section anchors, and one workspace action",
+    "footer": "Compact baseline with VISTA PWD identity and safety note",
+    "imagery": "User supplied construction-site photo with hazard overlay",
+    "photos": [],
+    "entry": "VISTA PWA homepage and workspace screens",
+    "fingerprint": {
+      "shape": "split stage",
+      "hero": "photo beside copy",
+      "nav": "anchors and action",
+      "sections": "capability ledger, workflow, technology ledger",
+      "palette": "dark steel with lime signal",
+      "footer": "compact baseline"
+    },
+    "sections": ["Hero", "Capabilities", "How it works", "Technology", "Call to action", "Footer"],
+    "signature": "Hazard overlay visible on the phone in the supplied worksite image",
+    "prompt": "Redesign the VISTA PWA frontend with the Vantage theme for field safety teams.",
+    "waived": ["8", "47b"]
+  }
+]

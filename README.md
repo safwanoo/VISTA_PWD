@@ -78,11 +78,15 @@ frontend/src/
 ├── pages/                # Landing page and workspace placeholders
 ├── services/             # Frontend API calls as integrations are added
 ├── types/                # Shared TypeScript types
-├── index.css             # Tailwind import and global styles
+├── index.css             # Tailwind imports and Hallmark stamp
+├── tokens.css            # Vantage theme tokens
+├── base.css              # Global and responsive styles
 └── main.tsx              # React entry point
 ```
 
-`app/App.tsx` starts on the public landing page and coordinates the current view and API status. The dashboard is intentionally deferred. `components/layout/AppShell.tsx` provides the responsive frame for workspace views. Each view lives in `pages/`; reusable presentational pieces live in `components/ui/`. Roboflow and HIRADC RAG credentials and service URLs belong on the backend, not in browser code.
+`app/App.tsx` selects the public landing page or a workspace view from the browser URL and coordinates API status. The public site is at `/`; the installed PWA opens at `/app/` and redirects to `/app/assessments`. Workspace URLs are `/app/assessments`, `/app/reports`, and `/app/settings`. The workspace shell only contains workspace navigation, keeping the public landing page outside the PWA's `/app/` scope. `components/layout/AppShell.tsx` provides the responsive frame for workspace views. Each view lives in `pages/`; reusable presentational pieces live in `components/ui/`. Roboflow and HIRADC RAG credentials and service URLs belong on the backend, not in browser code.
+
+The PWA manifest in `frontend/vite.config.ts` sets the standalone display mode, `/app/` scope, and app start URL. Install icons include 192px and 512px PNG files. The Vite development and preview servers provide SPA fallback for direct workspace URLs. Configure the production host to rewrite `/app/*` requests to `index.html` so direct visits and refreshes work after deployment. The service worker caches the app shell and static assets; this does not add offline assessment data storage or API syncing.
 
 ## Near-term milestones
 
