@@ -91,7 +91,7 @@ export function PwaInstallButton() {
   }
 
   return (
-    <section aria-label="Install VISTA" className="mobile-pwa-install">
+    <section aria-label="Install VISTA">
       {instructionsOpen && (
         <div className="mobile-pwa-install-help" id="pwa-install-help" role="status">
           <p>{promptError || getInstallInstructions()}</p>

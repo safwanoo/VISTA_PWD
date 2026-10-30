@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { MobileConnectionStatus } from '../../components/mobile/MobileConnectionStatus'
 import { Icon } from '../../components/ui/Icon'
 import type { ApiStatus } from '../../types/navigation'
-
-const connectionLabel: Record<ApiStatus, string> = {
-  checking: 'Checking connection',
-  connected: 'API connected',
-  unavailable: 'API offline',
-}
 
 export function MobileHazardPage({ apiStatus }: { apiStatus: ApiStatus }) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -96,10 +91,10 @@ export function MobileHazardPage({ apiStatus }: { apiStatus: ApiStatus }) {
       <main className="mobile-app-shell">
         <header className="mobile-app-header">
           <a aria-label="VISTA home" className="mobile-app-brand" href="/">
-            <span className="brand-mark"><Icon className="size-[18px]" name="shield" /></span>
-            <span>VISTA</span>
+            <span className="brand-mark"><Icon className="size-[22px]" name="shield" /> <span>VISTA</span>
+            </span>
           </a>
-          <span aria-live="polite" className="mobile-app-connection">{connectionLabel[apiStatus]}</span>
+          <MobileConnectionStatus status={apiStatus} />
         </header>
 
         <section className="mobile-app-heading">

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../components/layout/AppShell'
 import { LandingPage } from '../pages/LandingPage'
 import { MobileShell } from '../components/layout/MobileShell'
-import { MobileCompliancePage } from '../pages/mobile/MobileCompliancePage'
-import { MobileHazardPage } from '../pages/mobile/MobileHazardPage'
+import { MobileCameraPage, type MobileCameraMode } from '../pages/mobile/MobileCameraPage'
 import { MobileHomePage } from '../pages/mobile/MobileHomePage'
+import { MobilePlaceholderPage } from '../pages/mobile/MobilePlaceholderPage'
 import { MobileProfilePage } from '../pages/mobile/MobileProfilePage'
 import { WorkspacePage } from '../pages/WorkspacePage'
 import type { ApiStatus, MobileNavigationItem, WorkspaceViewKey } from '../types/navigation'
@@ -24,6 +24,7 @@ export default function App() {
   const [pathname, setPathname] = useState(() => normalizePath(window.location.pathname))
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
   const [mobileView, setMobileView] = useState<MobileNavigationItem>('home')
+  const [cameraMode, setCameraMode] = useState<MobileCameraMode>('compliance')
 
   const checkApi = useCallback(async () => {
     setApiStatus('checking')
@@ -60,10 +61,37 @@ export default function App() {
   }
 
   if (pathname === '/app') {
+    const renderCamera = (mode: MobileCameraMode) => (
+      <MobileCameraPage
+        apiStatus={apiStatus}
+        mode={mode}
+        onModeChange={(nextMode) => {
+          setCameraMode(nextMode)
+          setMobileView(nextMode)
+        }}
+      />
+    )
+
     const mobilePages: Record<MobileNavigationItem, React.ReactNode> = {
-      home: <MobileHomePage apiStatus={apiStatus} />,
-      compliance: <MobileCompliancePage apiStatus={apiStatus} />,
-      hazard: <MobileHazardPage apiStatus={apiStatus} />,
+      home: (
+        <MobileHomePage
+          apiStatus={apiStatus}
+          onSelectMode={(mode) => {
+            setCameraMode(mode)
+            setMobileView(mode)
+          }}
+        />
+      ),
+      camera: renderCamera(cameraMode),
+      compliance: renderCamera('compliance'),
+      hazard: renderCamera('hazard'),
+      history: (
+        <MobilePlaceholderPage
+          apiStatus={apiStatus}
+          description="Review your previous safety checks and assessment activity."
+          title="History"
+        />
+      ),
       profile: <MobileProfilePage apiStatus={apiStatus} />,
     }
 
