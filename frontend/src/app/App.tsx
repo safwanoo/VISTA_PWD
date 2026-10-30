@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../components/layout/AppShell'
 import { LandingPage } from '../pages/LandingPage'
 import { MobileShell } from '../components/layout/MobileShell'
-import { MobileAssessmentPage } from '../pages/MobileAssessmentPage'
+import { MobileCompliancePage } from '../pages/mobile/MobileCompliancePage'
+import { MobileHazardPage } from '../pages/mobile/MobileHazardPage'
+import { MobileHomePage } from '../pages/mobile/MobileHomePage'
+import { MobileProfilePage } from '../pages/mobile/MobileProfilePage'
 import { WorkspacePage } from '../pages/WorkspacePage'
-import type { ApiStatus, WorkspaceViewKey } from '../types/navigation'
+import type { ApiStatus, MobileNavigationItem, WorkspaceViewKey } from '../types/navigation'
 
 const workspaceRoutes: Record<string, WorkspaceViewKey> = {
   '/dashboard': 'dashboard',
@@ -20,6 +23,7 @@ function normalizePath(path: string) {
 export default function App() {
   const [pathname, setPathname] = useState(() => normalizePath(window.location.pathname))
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
+  const [mobileView, setMobileView] = useState<MobileNavigationItem>('home')
 
   const checkApi = useCallback(async () => {
     setApiStatus('checking')
@@ -55,12 +59,20 @@ export default function App() {
     return <LandingPage apiStatus={apiStatus} onOpenDashboard={() => navigate('/dashboard')} />
   }
 
-  if (pathname === '/app') 
+  if (pathname === '/app') {
+    const mobilePages: Record<MobileNavigationItem, React.ReactNode> = {
+      home: <MobileHomePage apiStatus={apiStatus} />,
+      compliance: <MobileCompliancePage apiStatus={apiStatus} />,
+      hazard: <MobileHazardPage apiStatus={apiStatus} />,
+      profile: <MobileProfilePage apiStatus={apiStatus} />,
+    }
+
     return (
-    <MobileShell activeView="Home" apiStatus={apiStatus} onNavigate={() => {}}>
-      <MobileAssessmentPage apiStatus={apiStatus} />
-    </MobileShell>
+      <MobileShell activeView={mobileView} onNavigate={setMobileView}>
+        {mobilePages[mobileView]}
+      </MobileShell>
     )
+  }
 
   const activeView = workspaceRoutes[pathname] ?? null
   if (!activeView) {

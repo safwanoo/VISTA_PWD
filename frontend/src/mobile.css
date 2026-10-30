@@ -1,0 +1,398 @@
+:root {
+  --mobile-bottom-bar-height: 88px;
+}
+
+.mobile-shell {
+  min-height: 100dvh;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.mobile-main {
+  min-height: 100dvh;
+  width: 100%;
+}
+
+.mobile-app-backdrop {
+  min-height: 100dvh;
+  padding: 1.25rem 1rem calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom) + 1.5rem);
+  background:
+    radial-gradient(ellipse at 50% -18%, color-mix(in oklch, var(--color-accent) 8%, transparent), transparent 34rem),
+    var(--color-paper);
+}
+
+.mobile-app-shell {
+  display: grid;
+  width: min(100%);
+  gap: 1.25rem;
+  margin-inline: auto;
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.mobile-app-header {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--color-rule);
+  padding-bottom: 1rem;
+}
+
+.mobile-app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--color-ink);
+  font-size: 48px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+}
+
+.mobile-app-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  background: var(--color-paper-2);
+  padding: 0.3rem 0.65rem;
+  color: var(--color-ink-2);
+  font-size: 16px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.mobile-app-connection::before {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--color-muted);
+  content: "";
+}
+
+.mobile-app-heading {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.mobile-app-heading h1 {
+  font-size: clamp(40px, 12vw, 56px);
+  font-weight: 450;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+
+.mobile-app-heading p {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: 18px;
+  line-height: 1.55;
+}
+
+.mobile-camera-stage {
+  position: relative;
+  display: grid;
+  min-height: 14rem;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid var(--color-rule-2);
+  border-radius: 1rem;
+  background:
+    linear-gradient(145deg, color-mix(in oklch, var(--color-paper-3) 90%, transparent), var(--color-paper-2));
+  box-shadow: 0 18px 45px rgb(0 0 0 / 18%);
+}
+
+.mobile-camera-stage::after {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / 4%);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+}
+
+.mobile-camera-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mobile-camera-prompt {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.mobile-camera-prompt p {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 20px;
+  font-weight: 450;
+}
+
+.mobile-camera-prompt span {
+  max-width: 17rem;
+  color: var(--color-muted);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.capture-state {
+  position: absolute;
+  z-index: 1;
+  top: 0.75rem;
+  left: 0.75rem;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 999px;
+  background: rgb(13 17 18 / 78%);
+  padding: 0.35rem 0.65rem;
+  color: var(--color-ink);
+  font-size: 16px;
+  backdrop-filter: blur(12px);
+}
+
+.mobile-camera-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+.mobile-camera-actions .button-primary,
+.mobile-camera-actions .photo-picker {
+  min-height: 3rem;
+  justify-content: center;
+  border-radius: 0.75rem;
+  font-size: 18px;
+}
+
+.mobile-camera-actions .button-primary {
+  grid-column: 1 / -1;
+}
+
+.photo-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  text-align: center;
+}
+
+.photo-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.photo-picker:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.retake-button {
+  grid-column: 1 / -1;
+  justify-self: center;
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0.6rem;
+  color: var(--color-ink-2);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.retake-button:hover {
+  color: var(--color-accent);
+}
+
+.camera-message {
+  margin: -0.35rem 0 0;
+  border: 1px solid color-mix(in oklch, #f08a72 40%, var(--color-rule));
+  border-radius: 0.75rem;
+  background: color-mix(in oklch, #f08a72 8%, var(--color-paper-2));
+  padding: 0.7rem 0.85rem;
+  color: #ffb5a4;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.detection-results {
+  display: grid;
+  gap: 0.6rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 0.9rem;
+  background: var(--color-paper-2);
+  padding: 1rem;
+}
+
+.detection-results-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.detection-results-heading h2 {
+  font-size: 20px;
+  font-weight: 450;
+}
+
+.detection-results > p {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.mobile-app-note {
+  margin: -0.35rem 0 0;
+  color: var(--color-muted);
+  font-size: 16px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.mobile-bottom-navigation {
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  width: min(100%);
+  height: calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-inline: auto;
+  border: 1px solid var(--color-rule);
+  border-bottom: 0;
+  border-radius: 1rem 1rem 0 0;
+  background: color-mix(in oklch, var(--color-paper-2) 94%, transparent);
+  padding: 0.4rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom));
+  box-shadow: 0 -12px 32px rgb(0 0 0 / 16%);
+  backdrop-filter: blur(18px);
+}
+
+.mobile-pwa-install {
+  position: fixed;
+  z-index: 29;
+  right: 1rem;
+  bottom: calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom) + 0.5rem);
+  display: grid;
+  width: min(calc(100vw - 2rem), 28rem);
+  justify-items: end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.mobile-pwa-install-button {
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  pointer-events: auto;
+}
+
+.mobile-pwa-install-help {
+  max-height: 35dvh;
+  overflow-y: auto;
+  border: 1px solid var(--color-rule);
+  border-radius: 0.85rem;
+  background: var(--color-paper-2);
+  padding: 0.8rem 1rem;
+  color: var(--color-ink-2);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 20%);
+  pointer-events: auto;
+}
+
+.mobile-pwa-install-help p {
+  margin: 0;
+}
+
+.mobile-pwa-install-help p + p {
+  margin-top: 0.55rem;
+  color: var(--color-muted);
+}
+
+.mobile-pwa-installed {
+  position: fixed;
+  z-index: 29;
+  right: 1rem;
+  bottom: calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom) + 0.5rem);
+  margin: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  background: var(--color-paper-2);
+  padding: 0.55rem 0.9rem;
+  color: var(--color-accent);
+  font-size: 0.9rem;
+}
+
+.mobile-tab {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.3rem;
+  border: 1px solid transparent;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+.mobile-tab svg {
+  width: 24px;
+  height: 24px;
+}
+
+.mobile-tab:hover {
+  color: var(--color-ink);
+}
+
+.mobile-tab-active {
+  background: var(--color-paper-3);
+  color: var(--color-accent);
+}
+
+.mobile-tab:focus-visible,
+.retake-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (min-width: 600px) {
+  .mobile-app-backdrop {
+    padding: 2rem 1.5rem calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom) + 2rem);
+  }
+
+  .mobile-app-shell {
+    gap: 1.5rem;
+  }
+
+  .mobile-camera-stage {
+    min-height: 18rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-tab {
+    transition: none;
+  }
+}

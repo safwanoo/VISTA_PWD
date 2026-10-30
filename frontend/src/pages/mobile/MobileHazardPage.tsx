@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Icon } from '../components/ui/Icon'
-import type { ApiStatus } from '../types/navigation'
-import type { mobileNavigationItem } from '../types/navigation'
+import { Icon } from '../../components/ui/Icon'
+import type { ApiStatus } from '../../types/navigation'
 
 const connectionLabel: Record<ApiStatus, string> = {
   checking: 'Checking connection',
@@ -9,7 +8,7 @@ const connectionLabel: Record<ApiStatus, string> = {
   unavailable: 'API offline',
 }
 
-export function MobileAssessmentPage({ apiStatus }: { apiStatus: ApiStatus }) {
+export function MobileHazardPage({ apiStatus }: { apiStatus: ApiStatus }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
@@ -104,7 +103,7 @@ export function MobileAssessmentPage({ apiStatus }: { apiStatus: ApiStatus }) {
         </header>
 
         <section className="mobile-app-heading">
-          <h1>Site assessment</h1>
+          <h1>HIRADC Assist</h1>
           <p>Capture a worksite image to prepare it for hazard review.</p>
         </section>
 

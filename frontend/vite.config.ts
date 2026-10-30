@@ -12,7 +12,7 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'pwa-icon.svg', 'pwa-icon-192.png', 'pwa-icon-512.png', 'vista-hazard-overlay.jpg'],
       manifest: {
         id: '/app/',
-        name: 'VISTA — Visual Intelligence for Safety, Threats & Assessments',
+        name: 'VISTA – Visual Safety Assessment',
         short_name: 'VISTA',
         description: 'Mobile safety assessment and HIRADC assistance for field teams.',
         theme_color: '#0d151a',
@@ -40,6 +40,10 @@ export default defineConfig({
           },
         ],
       },
+      devOptions:{
+        enabled: true,
+      },  
+      
     }),
   ],
   server: {
