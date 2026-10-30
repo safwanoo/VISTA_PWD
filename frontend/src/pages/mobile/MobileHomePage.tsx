@@ -1,5 +1,6 @@
 import type { ApiStatus } from '../../types/navigation'
 import { MobileConnectionStatus } from '../../components/mobile/MobileConnectionStatus'
+import { MobileBrand } from '../../components/mobile/MobileBrand'
 import { Icon } from '../../components/ui/Icon'
 import type { MobileCameraMode } from './MobileCameraPage'
 
@@ -13,10 +14,7 @@ export function MobileHomePage({ apiStatus, onSelectMode }: MobileHomePageProps)
     <div className="mobile-app-backdrop">
       <main className="mobile-app-shell">
         <header className="mobile-app-header">
-          <a aria-label="VISTA home" className="mobile-app-brand" href="/">
-            <span className="brand-mark"><Icon className="size-[22px]" name="shield" /><span>VISTA</span>
-            </span>
-          </a>
+          <MobileBrand />
           <MobileConnectionStatus status={apiStatus} />
         </header>
 

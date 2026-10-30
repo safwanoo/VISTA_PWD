@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { MobileConnectionStatus } from '../../components/mobile/MobileConnectionStatus'
+import { MobileBrand } from '../../components/mobile/MobileBrand'
 import { Icon } from '../../components/ui/Icon'
 import type { ApiStatus } from '../../types/navigation'
 
@@ -153,10 +154,7 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange }: MobileCamera
         />
       )}
       <header className="mobile-camera-overlay-header">
-        <a aria-label="VISTA home" className="mobile-camera-brand" href="/">
-          <span className="brand-mark"><Icon className="size-[22px]" name="shield" /> <span>VISTA</span>
-          </span>
-        </a>
+        <MobileBrand cameraOverlay />
         <MobileConnectionStatus cameraOverlay status={apiStatus} />
       </header>
 
