@@ -65,6 +65,7 @@ export default function App() {
       <MobileCameraPage
         apiStatus={apiStatus}
         mode={mode}
+        onReturnToModules={() => setMobileView('home')}
         onModeChange={(nextMode) => {
           setCameraMode(nextMode)
           setMobileView(nextMode)
