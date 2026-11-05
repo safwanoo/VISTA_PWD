@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Icon } from '../components/ui/Icon'
-import type { ApiStatus } from '../types/navigation'
-import type { mobileNavigationItem } from '../types/navigation'
+import { MobileConnectionStatus } from '../../components/mobile/MobileConnectionStatus'
+import { MobileBrand } from '../../components/mobile/MobileBrand'
+import { Icon } from '../../components/ui/Icon'
+import type { ApiStatus } from '../../types/navigation'
 
-const connectionLabel: Record<ApiStatus, string> = {
-  checking: 'Checking connection',
-  connected: 'API connected',
-  unavailable: 'API offline',
-}
-
-export function MobileAssessmentPage({ apiStatus }: { apiStatus: ApiStatus }) {
+export function MobileHazardPage({ apiStatus }: { apiStatus: ApiStatus }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [stream, setStream] = useState<MediaStream | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
@@ -96,15 +91,12 @@ export function MobileAssessmentPage({ apiStatus }: { apiStatus: ApiStatus }) {
     <div className="mobile-app-backdrop">
       <main className="mobile-app-shell">
         <header className="mobile-app-header">
-          <a aria-label="VISTA home" className="mobile-app-brand" href="/">
-            <span className="brand-mark"><Icon className="size-[18px]" name="shield" /></span>
-            <span>VISTA</span>
-          </a>
-          <span aria-live="polite" className="mobile-app-connection">{connectionLabel[apiStatus]}</span>
+          <MobileBrand />
+          <MobileConnectionStatus status={apiStatus} />
         </header>
 
         <section className="mobile-app-heading">
-          <h1>Site assessment</h1>
+          <h1>HIRADC Assist</h1>
           <p>Capture a worksite image to prepare it for hazard review.</p>
         </section>
 

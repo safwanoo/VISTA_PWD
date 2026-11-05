@@ -1,125 +1,55 @@
 import type { ReactNode } from 'react'
-import type { ApiStatus, mobileNavigationItem, WorkspaceViewKey } from '../../types/navigation'
+import type { MobileNavigationItem } from '../../types/navigation'
 import { Icon, type IconName } from '../ui/Icon'
 
-
-type AppShellProps = {
-  activeView: mobileNavigationItem
-  apiStatus: ApiStatus
+type MobileShellProps = {
+  activeView: MobileNavigationItem
   children: ReactNode
-  onNavigate: (view: mobileNavigationItem) => void
+  onNavigate: (view: MobileNavigationItem) => void
 }
 
-const navigation: { key: mobileNavigationItem; label: string; icon: IconName }[] = [
-  { key: 'Home', label: 'Home', icon: 'clipboard' },
-  { key: 'Camera', label: 'Camera', icon: 'camera' },
-  { key: 'Reports', label: 'Reports', icon: 'file' },
-  { key: 'Learn', label: 'Learn', icon: 'file' },
-]
+export function MobileShell({ activeView, children, onNavigate }: MobileShellProps) {
+  const isCameraView = activeView === 'camera' || activeView === 'compliance' || activeView === 'hazard'
+  const primaryNavigation = activeView === 'home'
+    ? { key: 'camera' as const, label: 'Camera', icon: 'camera' as const }
+    : { key: 'home' as const, label: 'Home', icon: 'grid' as const }
+  const navigation: { key: MobileNavigationItem; label: string; icon: IconName }[] = [
+    primaryNavigation,
+    { key: 'history', label: 'History', icon: 'file' },
+    { key: 'profile', label: 'Profile', icon: 'user' },
+  ]
 
-const statusText: Record<ApiStatus, string> = {
-  checking: 'Checking API',
-  connected: 'API connected',
-  unavailable: 'API unavailable',
-}
-
-export function MobileShell({ activeView, apiStatus, children, onNavigate }: AppShellProps) {
   return (
-    <div className="app-shell">
-      <aside className="app-sidebar">
-        <Brand />
-        <nav aria-label="Main navigation" className="sidebar-navigation">
-          <p className="sidebar-heading">Workspace</p>
-          <div className="grid gap-1">
-            {navigation.map((item) => (
-              <NavButton
-                active={activeView === item.key}
-                icon={item.icon}
-                key={item.key}
-                label={item.label}
-                onClick={() => onNavigate(item.key)}
+    <div className="mobile-shell">
+
+      <div className="mobile-main">{children}</div>
+      <nav aria-label="Main navigation" className="mobile-bottom-navigation">
+        {navigation.map((item) => {
+          const isActive = item.key === 'home'
+            ? activeView === 'home'
+            : item.key === 'camera'
+              ? activeView === 'camera'
+              : activeView === item.key
+          const isCameraHomeTab = item.key === 'camera' || item.key === 'home'
+
+          return (
+            <button
+              aria-current={item.key === 'home' && isCameraView ? undefined : isActive ? 'page' : undefined}
+              className={`mobile-tab ${isCameraHomeTab ? 'mobile-tab-primary' : ''} ${isActive ? 'mobile-tab-active' : ''}`}
+              key={item.key}
+              onClick={() => onNavigate(item.key)}
+              type="button"
+            >
+              <Icon
+                className="size-[20px]"
+                name={item.icon}
+                variant={isActive && (item.key === 'history' || item.key === 'profile') ? 'solid' : 'outline'}
               />
-            ))}
-          </div>
-        </nav>
-        <div className="sidebar-bottom">
-          <div aria-live="polite" className="connection-state">
-            <span className={`connection-indicator connection-indicator-${apiStatus}`} />
-            <span>{statusText[apiStatus]}</span>
-          </div>
-          <p className="sidebar-footnote">VISTA PWD, development</p>
-        </div>
-      </aside>
-
-      <div className="app-main-column">
-        <header className="app-topbar">
-          <div className="app-topbar-inner">
-            <div className="mobile-brand"><Brand compact /></div>
-            <p className="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span><span className="capitalize text-ink">{activeView}</span></p>
-            <div className="topbar-actions">
-              <div aria-live="polite" className="connection-state topbar-connection">
-                <span className={`connection-indicator connection-indicator-${apiStatus}`} />
-                <span>{statusText[apiStatus]}</span>
-              </div>
-              <button aria-label="Notifications" className="icon-button" type="button">
-                <Icon className="size-[18px]" name="bell" />
-              </button>
-              <div aria-label="VISTA workspace" className="user-mark">V</div>
-            </div>
-          </div>
-          <nav aria-label="Main navigation" className="mobile-navigation">
-            {navigation.map((item) => (
-              <NavButton
-                active={activeView === item.key}
-                compact
-                icon={item.icon}
-                key={item.key}
-                label={item.label}
-                onClick={() => onNavigate(item.key)}
-              />
-            ))}
-          </nav>
-        </header>
-        <main className="workspace-main">{children}</main>
-      </div>
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </nav>
     </div>
-  )
-}
-
-function Brand({ compact = false }: { compact?: boolean }) {
-  return (
-    <div className={`brand-lockup ${compact ? 'brand-lockup-compact' : ''}`}>
-      <span className="brand-mark"><Icon className="size-[18px]" name="shield" /></span>
-      <span className="brand-text">
-        <span>VISTA</span>
-        {!compact && <span className="brand-subtitle">Safety workspace</span>}
-      </span>
-    </div>
-  )
-}
-
-function NavButton({
-  active,
-  compact = false,
-  icon,
-  label,
-  onClick,
-}: {
-  active: boolean
-  compact?: boolean
-  icon: IconName
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      aria-current={active ? 'page' : undefined}
-      className={`nav-button ${active ? 'nav-button-active' : ''} ${compact ? 'nav-button-compact' : ''}`}
-      onClick={onClick}
-      type="button"
-    >
-      <Icon className="size-[18px] shrink-0" name={icon} />
-      <span>{label}</span>
-    </button>
   )
 }

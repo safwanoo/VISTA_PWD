@@ -62,8 +62,26 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit .env and set ROBOFLOW_API_KEY to a rotated Roboflow key.
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+The Roboflow WebRTC initialization endpoint is `POST /api/roboflow/init-webrtc`.
+The Vite development server proxies it to FastAPI, so the browser does not call
+Roboflow's serverless endpoint directly. The backend only permits the workspace
+and workflow configured in `backend/.env`. Do not deploy this endpoint publicly
+until application authentication and request rate limits are in place.
+
+Linux or Mac environment 
+```
+cd /workspaces/VISTA_PWD/backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
 
 The API docs are available at `http://127.0.0.1:8000/docs`; the health check is `http://127.0.0.1:8000/api/health`.
 

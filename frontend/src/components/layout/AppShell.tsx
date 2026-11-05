@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { ApiStatus, WorkspaceViewKey } from '../../types/navigation'
 import { Icon, type IconName } from '../ui/Icon'
+import { PwaInstallButton } from '../mobile/PwaInstallButton'
+
 
 type AppShellProps = {
   activeView: WorkspaceViewKey
@@ -46,6 +48,7 @@ export function AppShell({ activeView, apiStatus, children, onNavigate }: AppShe
             <span className={`connection-indicator connection-indicator-${apiStatus}`} />
             <span>{statusText[apiStatus]}</span>
           </div>
+          <PwaInstallButton />
           <p className="sidebar-footnote">VISTA PWD, development</p>
         </div>
       </aside>

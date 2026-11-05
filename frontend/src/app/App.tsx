@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../components/layout/AppShell'
 import { LandingPage } from '../pages/LandingPage'
 import { MobileShell } from '../components/layout/MobileShell'
-import { MobileAssessmentPage } from '../pages/MobileAssessmentPage'
+import { MobileCameraPage, type MobileCameraMode } from '../pages/mobile/MobileCameraPage'
+import { MobileHomePage } from '../pages/mobile/MobileHomePage'
+import { MobilePlaceholderPage } from '../pages/mobile/MobilePlaceholderPage'
+import { MobileProfilePage } from '../pages/mobile/MobileProfilePage'
 import { WorkspacePage } from '../pages/WorkspacePage'
-import type { ApiStatus, WorkspaceViewKey } from '../types/navigation'
+import type { ApiStatus, MobileNavigationItem, WorkspaceViewKey } from '../types/navigation'
 
 const workspaceRoutes: Record<string, WorkspaceViewKey> = {
   '/dashboard': 'dashboard',
@@ -20,6 +23,8 @@ function normalizePath(path: string) {
 export default function App() {
   const [pathname, setPathname] = useState(() => normalizePath(window.location.pathname))
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
+  const [mobileView, setMobileView] = useState<MobileNavigationItem>('home')
+  const [cameraMode, setCameraMode] = useState<MobileCameraMode>('compliance')
 
   const checkApi = useCallback(async () => {
     setApiStatus('checking')
@@ -55,12 +60,48 @@ export default function App() {
     return <LandingPage apiStatus={apiStatus} onOpenDashboard={() => navigate('/dashboard')} />
   }
 
-  if (pathname === '/app') 
-    return (
-    <MobileShell activeView="Home" apiStatus={apiStatus} onNavigate={() => {}}>
-      <MobileAssessmentPage apiStatus={apiStatus} />
-    </MobileShell>
+  if (pathname === '/app') {
+    const renderCamera = (mode: MobileCameraMode) => (
+      <MobileCameraPage
+        apiStatus={apiStatus}
+        mode={mode}
+        onReturnToModules={() => setMobileView('home')}
+        onModeChange={(nextMode) => {
+          setCameraMode(nextMode)
+          setMobileView(nextMode)
+        }}
+      />
     )
+
+    const mobilePages: Record<MobileNavigationItem, React.ReactNode> = {
+      home: (
+        <MobileHomePage
+          apiStatus={apiStatus}
+          onSelectMode={(mode) => {
+            setCameraMode(mode)
+            setMobileView(mode)
+          }}
+        />
+      ),
+      camera: renderCamera(cameraMode),
+      compliance: renderCamera('compliance'),
+      hazard: renderCamera('hazard'),
+      history: (
+        <MobilePlaceholderPage
+          apiStatus={apiStatus}
+          description="Review your previous safety checks and assessment activity."
+          title="History"
+        />
+      ),
+      profile: <MobileProfilePage apiStatus={apiStatus} />,
+    }
+
+    return (
+      <MobileShell activeView={mobileView} onNavigate={setMobileView}>
+        {mobilePages[mobileView]}
+      </MobileShell>
+    )
+  }
 
   const activeView = workspaceRoutes[pathname] ?? null
   if (!activeView) {
