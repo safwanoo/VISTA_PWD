@@ -49,6 +49,10 @@ export default defineConfig({
   preview: {
     host: '0.0.0.0',
     allowedHosts: ['.up.railway.app'],
+    // Forward /api to the backend over Railway private networking.
+    proxy: {
+      '/api': process.env.BACKEND_URL ?? 'http://127.0.0.1:8000',
+    },
   },
   server: {
     proxy: {
