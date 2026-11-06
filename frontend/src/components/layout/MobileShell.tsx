@@ -12,7 +12,7 @@ export function MobileShell({ activeView, children, onNavigate }: MobileShellPro
   const isCameraView = activeView === 'camera' || activeView === 'compliance' || activeView === 'hazard'
   const primaryNavigation = activeView === 'home'
     ? { key: 'camera' as const, label: 'Camera', icon: 'camera' as const }
-    : { key: 'home' as const, label: 'Home', icon: 'grid' as const }
+    : { key: 'home' as const, label: 'Home', icon: 'home' as const }
   const navigation: { key: MobileNavigationItem; label: string; icon: IconName }[] = [
     primaryNavigation,
     { key: 'history', label: 'History', icon: 'file' },

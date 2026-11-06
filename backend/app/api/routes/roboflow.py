@@ -2,16 +2,23 @@ import base64
 from typing import Any, Literal
 
 import httpx
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import Response
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 router = APIRouter(prefix="/api/roboflow", tags=["roboflow"])
 
 ROBOFLOW_WEBRTC_URL = "https://serverless.roboflow.com/initialise_webrtc_worker"
 ROBOFLOW_WORKFLOW_URL = "https://serverless.roboflow.com/{workspace}/workflows/{workflow}"
+AssessmentMode = Literal["compliance", "hazard"]
+
+
+class RequestMetadata(BaseModel):
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    assessment_mode: AssessmentMode = Field(default="compliance", alias="assessmentMode")
 
 
 class WebRTCOffer(BaseModel):
@@ -35,6 +42,7 @@ class WebRTCParams(BaseModel):
     requested_region: str | None = Field(default=None, alias="requestedRegion")
     realtime_processing: bool = Field(default=True, alias="realtimeProcessing")
     rtsp_url: str | None = Field(default=None, alias="rtspUrl")
+    extra_payload: RequestMetadata = Field(default_factory=RequestMetadata, alias="extraPayload")
 
 
 class WebRTCInitRequest(BaseModel):
@@ -44,11 +52,34 @@ class WebRTCInitRequest(BaseModel):
     wrtc_params: WebRTCParams = Field(alias="wrtcParams")
 
 
+def get_workflow_id(mode: AssessmentMode, settings: Settings) -> str:
+    workflow_id = (
+        settings.roboflow_hazard_workflow_id
+        if mode == "hazard"
+        else settings.roboflow_compliance_workflow_id
+    )
+    if not workflow_id:
+        setting_name = (
+            "ROBOFLOW_HAZARD_WORKFLOW_ID"
+            if mode == "hazard"
+            else "ROBOFLOW_COMPLIANCE_WORKFLOW_ID (or legacy ROBOFLOW_WORKFLOW_ID)"
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Roboflow {mode} workflow is not configured. Set {setting_name}.",
+        )
+    return workflow_id
+
+
 @router.post("/infer-image")
-async def infer_image(image: UploadFile = File(...)) -> Any:
+async def infer_image(
+    image: UploadFile = File(...),
+    mode: AssessmentMode = Form(default="compliance"),
+) -> Any:
     settings = get_settings()
-    if not all((settings.roboflow_api_key, settings.roboflow_workspace_name, settings.roboflow_workflow_id)):
+    if not all((settings.roboflow_api_key, settings.roboflow_workspace_name)):
         raise HTTPException(status_code=503, detail="Roboflow is not configured on the backend.")
+    workflow_id = get_workflow_id(mode, settings)
     if image.content_type not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(status_code=415, detail="Choose a JPEG, PNG, or WebP image.")
 
@@ -64,7 +95,7 @@ async def infer_image(image: UploadFile = File(...)) -> Any:
     }
     url = ROBOFLOW_WORKFLOW_URL.format(
         workspace=settings.roboflow_workspace_name,
-        workflow=settings.roboflow_workflow_id,
+        workflow=workflow_id,
     )
     try:
         async with httpx.AsyncClient(timeout=90.0) as client:
@@ -90,22 +121,20 @@ async def initialize_webrtc(request: WebRTCInitRequest) -> Response:
     if not all((
         settings.roboflow_api_key,
         settings.roboflow_workspace_name,
-        settings.roboflow_workflow_id,
     )):
         raise HTTPException(
             status_code=503,
             detail=(
                 "Roboflow is not configured. Set ROBOFLOW_API_KEY, "
-                "ROBOFLOW_WORKSPACE_NAME, and ROBOFLOW_WORKFLOW_ID."
+                "ROBOFLOW_WORKSPACE_NAME, and a mode-specific workflow ID."
             ),
         )
 
     params = request.wrtc_params
-    if (
-        params.workspace_name != settings.roboflow_workspace_name
-        or params.workflow_id != settings.roboflow_workflow_id
-    ):
-        raise HTTPException(status_code=400, detail="Requested Roboflow workflow is not enabled.")
+    if params.workspace_name != settings.roboflow_workspace_name:
+        raise HTTPException(status_code=400, detail="Requested Roboflow workspace is not enabled.")
+    mode = params.extra_payload.assessment_mode
+    workflow_id = get_workflow_id(mode, settings)
 
     workflow_configuration: dict[str, Any] = {
         "type": "WorkflowConfiguration",
@@ -115,7 +144,7 @@ async def initialize_webrtc(request: WebRTCInitRequest) -> Response:
         "cancel_thread_pool_tasks_on_exit": True,
         "video_metadata_input_name": "video_metadata",
         "workspace_name": settings.roboflow_workspace_name,
-        "workflow_id": settings.roboflow_workflow_id,
+        "workflow_id": workflow_id,
     }
 
     payload: dict[str, Any] = {

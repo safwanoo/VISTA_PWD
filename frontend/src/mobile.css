@@ -1,5 +1,5 @@
 :root {
-  --mobile-bottom-bar-height: 88px;
+  --mobile-bottom-bar-height: 68px;
   --mobile-dark-primary:#000000;
   --mobile-dark-secondary:#1a1a1a;
   --mobile-dark-accent:#1a73e8;
@@ -468,6 +468,15 @@
   z-index: 0;
 }
 
+.mobile-camera-detections {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .mobile-camera-unavailable {
   position: absolute;
   z-index: 0;
@@ -494,6 +503,108 @@
   font-size: 14px;
   white-space: nowrap;
   backdrop-filter: blur(12px);
+}
+
+.mobile-live-checklist {
+  position: absolute;
+  z-index: 2;
+  right: auto;
+  bottom: calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom) + 10rem);
+  left: 50%;
+  display: flex;
+  max-width: min(calc(100vw - 1.5rem), 24rem);
+  align-items: center;
+  gap: 0.65rem;
+  transform: translateX(-50%);
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 1rem;
+  background: rgb(0 0 0 / 72%);
+  padding: 0.65rem 0.75rem;
+  color: white;
+  backdrop-filter: blur(12px);
+}
+
+.mobile-live-checklist-heading {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 0.2rem;
+}
+
+.mobile-live-checklist-count {
+  color: var(--color-ink-2);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.mobile-live-checklist-dots {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+}
+
+.mobile-live-checklist-dots--expanded {
+  flex-wrap: wrap;
+}
+
+.mobile-live-checklist-dot {
+  width: 0.8rem;
+  height: 0.8rem;
+  flex: 0 0 auto;
+  border: 1px solid rgb(255 255 255 / 48%);
+  border-radius: 50%;
+  background: #f0a33a;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
+}
+
+.mobile-live-checklist-dot--compliant {
+  border-color: #9de967;
+  background: #57c84d;
+}
+
+.mobile-live-checklist-dot--noncompliant {
+  border-color: #ff9990;
+  background: #f05245;
+}
+
+.mobile-live-checklist-dot--pending {
+  border-color: #ffd17a;
+  background: #f0a33a;
+}
+
+.mobile-live-checklist-label {
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.mobile-live-checklist-toggle {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  padding: 0.2rem;
+  color: var(--color-accent);
+  font-size: 0.7rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-live-checklist-note {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  border-radius: 0.5rem;
+  background: rgb(0 0 0 / 72%);
+  padding: 0.25rem 0.45rem;
+  color: #ffd17a;
+  font-size: 0.65rem;
+  white-space: nowrap;
 }
 
 .mobile-camera-spinner {
@@ -642,6 +753,251 @@
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+}
+
+.mobile-compliance-report {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  overflow-y: auto;
+  background: #0c1110;
+  padding: calc(env(safe-area-inset-top) + 1.25rem) 1rem calc(var(--mobile-bottom-bar-height) + env(safe-area-inset-bottom) + 1.5rem);
+  color: white;
+  overscroll-behavior: contain;
+}
+
+.mobile-compliance-report--entering {
+  animation: mobile-compliance-report-slide-up 360ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.mobile-compliance-report--exiting {
+  animation: mobile-compliance-report-slide-down 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes mobile-compliance-report-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes mobile-compliance-report-slide-down {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(100%);
+  }
+}
+
+.mobile-compliance-report-header,
+.mobile-compliance-report-person-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.mobile-compliance-report-header h1 {
+  font-size: clamp(1.4rem, 6vw, 1.8rem);
+  font-weight: 550;
+}
+
+.mobile-compliance-report-eyebrow {
+  margin-bottom: 0.35rem;
+  color: var(--color-accent);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mobile-compliance-report-intro,
+.mobile-compliance-report-note,
+.mobile-compliance-report-unsaved,
+.mobile-compliance-report-empty {
+  color: var(--color-ink-2);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.mobile-compliance-report-intro {
+  margin: 0.65rem 0 1rem;
+}
+
+.mobile-compliance-report-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+
+.mobile-compliance-report-summary > div {
+  display: grid;
+  gap: 0.25rem;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 0.9rem;
+  background: rgb(255 255 255 / 5%);
+  padding: 0.75rem;
+}
+
+.mobile-compliance-report-summary span {
+  color: var(--color-ink-2);
+  font-size: 0.72rem;
+}
+
+.mobile-compliance-report-summary strong {
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-compliance-report-people {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.mobile-compliance-report-person {
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 5%);
+  padding: 0.85rem;
+}
+
+.mobile-compliance-report-person--removed {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.mobile-compliance-report-person-header {
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.mobile-compliance-report-person-header > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.mobile-compliance-report-person h2 {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.mobile-compliance-report-status {
+  border-radius: 999px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.mobile-compliance-report-status--compliant {
+  background: rgb(87 200 77 / 18%);
+  color: #a7ed8a;
+}
+
+.mobile-compliance-report-status--noncompliant {
+  background: rgb(240 82 69 / 18%);
+  color: #ffaaa2;
+}
+
+.mobile-compliance-report-status--pending {
+  background: rgb(240 163 58 / 18%);
+  color: #ffd17a;
+}
+
+.mobile-compliance-report-remove,
+.mobile-compliance-report-link {
+  border: 0;
+  background: transparent;
+  padding: 0.3rem 0;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.mobile-compliance-report-remove {
+  color: #ffaaa2;
+}
+
+.mobile-compliance-report-ppe {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.mobile-compliance-report-ppe-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 1px solid rgb(255 255 255 / 7%);
+  padding-top: 0.4rem;
+  font-size: 0.78rem;
+}
+
+.mobile-compliance-report-ppe-row dt {
+  color: var(--color-ink-2);
+}
+
+.mobile-compliance-report-ppe-row dd {
+  margin: 0;
+  text-align: right;
+}
+
+.mobile-compliance-report-ppe-status--missing {
+  color: #ffaaa2;
+}
+
+.mobile-compliance-report-ppe-status--unclear {
+  color: #ffd17a;
+}
+
+.mobile-compliance-report-ppe-status--worn {
+  color: #a7ed8a;
+}
+
+.mobile-compliance-report-ppe-status--not_required,
+.mobile-compliance-report-ppe-status--not_assessed {
+  color: var(--color-ink-2);
+}
+
+.mobile-compliance-report-removed-note {
+  margin-top: 0.65rem;
+  color: var(--color-ink-2);
+  font-size: 0.72rem;
+}
+
+.mobile-compliance-report-empty {
+  border: 1px dashed rgb(255 255 255 / 20%);
+  border-radius: 0.9rem;
+  padding: 1rem;
+}
+
+.mobile-compliance-report-note,
+.mobile-compliance-report-unsaved {
+  margin-top: 0.8rem;
+}
+
+.mobile-compliance-report-unsaved {
+  color: #ffd17a;
+}
+
+.mobile-compliance-report-actions {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.mobile-compliance-report-actions .button-primary {
+  width: 100%;
+  min-height: 2.9rem;
 }
 
 .mobile-camera-dialog-backdrop {
@@ -1036,7 +1392,7 @@
   border: 1px solid var(--color-rule);
   border-bottom: 0;
   background: color-mix(in oklch, var(--color-paper-2) 94%, transparent);
-  padding: 0.4rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom));
+  padding: 0.25rem 0.5rem calc(0.2rem + env(safe-area-inset-bottom));
   box-shadow: 0 -12px 32px rgb(0 0 0 / 16%);
   backdrop-filter: blur(18px);
 }
@@ -1155,6 +1511,11 @@
 @media (prefers-reduced-motion: reduce) {
   .mobile-tab {
     transition: none;
+  }
+
+  .mobile-compliance-report--entering,
+  .mobile-compliance-report--exiting {
+    animation-duration: 0.01ms;
   }
 
   .mobile-camera-mode {

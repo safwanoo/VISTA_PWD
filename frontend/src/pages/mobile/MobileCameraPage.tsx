@@ -3,32 +3,85 @@ import { MobileConnectionStatus } from '../../components/mobile/MobileConnection
 import { MobileBrand } from '../../components/mobile/MobileBrand'
 import { Icon } from '../../components/ui/Icon'
 import type { ApiStatus } from '../../types/navigation'
+import {
+  mergeLivePPEObservations,
+  readLivePPEObservations,
+  summarizeLiveChecklist,
+  type LivePPEItem,
+  type LivePPEStatus,
+  type LiveChecklistSummary,
+  type TrackedPPE,
+} from '../../features/compliance/liveChecklist'
+import {
+  MobileComplianceReportPage,
+  type ComplianceReportPerson,
+} from './MobileComplianceReportPage'
+import {
+  countDetectedPeople,
+  drawLiveDetections,
+  readLiveDetectionFrame,
+  type LiveDetectionFrame,
+} from '../../features/compliance/liveDetections'
 import { connectors, webrtc } from '@roboflow/inference-sdk'
 
 const maxCapturedImages = 4
+const checklistIntervalMs = 500
 const connector = connectors.withProxyUrl('/api/roboflow/init-webrtc')
 type WebRTCConnection = Awaited<ReturnType<typeof webrtc.useStream>>
+
+const emptyChecklist: LiveChecklistSummary = {
+  people: [],
+  observedPeople: 0,
+  compliantPeople: 0,
+  nonCompliantPeople: 0,
+  pendingPeople: 0,
+  hasUntrackedPeople: false,
+  state: 'waiting',
+}
 
 export type MobileCameraMode = 'compliance' | 'hazard'
 
 type MobileCameraPageProps = {
   apiStatus: ApiStatus
+  autoStartCamera: boolean
   mode: MobileCameraMode
+  onCameraAccessUnavailable: () => void
+  onCameraPermissionGranted: () => void
   onModeChange: (mode: MobileCameraMode) => void
   onReturnToModules: () => void
 }
 
 type CameraExperience = 'live' | 'image'
 
-export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModules }: MobileCameraPageProps) {
+export function MobileCameraPage({
+  apiStatus,
+  autoStartCamera,
+  mode,
+  onCameraAccessUnavailable,
+  onCameraPermissionGranted,
+  onModeChange,
+  onReturnToModules,
+}: MobileCameraPageProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const detectionCanvasRef = useRef<HTMLCanvasElement>(null)
+  const liveDetectionsRef = useRef<LiveDetectionFrame | null>(null)
   const capturedImageUrls = useRef<string[]>([])
   const previousMode = useRef(mode)
+  const modeRef = useRef(mode)
+  const autoStartOnMount = useRef(autoStartCamera)
   const capturePending = useRef(false)
   const cameraRequest = useRef(0)
   const connectionRef = useRef<WebRTCConnection | null>(null)
   const cameraInputRef = useRef<MediaStream | null>(null)
+  const livePeopleRef = useRef(new Map<string, TrackedPPE>())
+  const hasUntrackedPeopleRef = useRef(false)
+  const lastChecklistCheckAtRef = useRef(Number.NEGATIVE_INFINITY)
   const [stream, setStream] = useState<MediaStream | null>(null)
+  const [liveChecklist, setLiveChecklist] = useState(emptyChecklist)
+  const [reportPeople, setReportPeople] = useState<ComplianceReportPerson[]>([])
+  const [untrackedDetectedPeople, setUntrackedDetectedPeople] = useState(0)
+  const [detectedPersonCount, setDetectedPersonCount] = useState(0)
+  const [showAllChecklistPeople, setShowAllChecklistPeople] = useState(false)
   const [capturedImages, setCapturedImages] = useState<string[]>([])
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const [isCapturing, setIsCapturing] = useState(false)
@@ -42,6 +95,7 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
   const [imageResult, setImageResult] = useState<unknown>(null)
   const [showEndAssessmentPrompt, setShowEndAssessmentPrompt] = useState(false)
   const [assessmentEnded, setAssessmentEnded] = useState(false)
+  modeRef.current = mode
 
   useEffect(() => {
     const video = videoRef.current
@@ -62,6 +116,26 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
   }, [stream])
 
   useEffect(() => {
+    const canvas = detectionCanvasRef.current
+    const video = videoRef.current
+    if (!canvas || !video || experience !== 'live') return
+
+    const redraw = () => drawLiveDetections(canvas, video, liveDetectionsRef.current)
+    const observer = new ResizeObserver(redraw)
+    observer.observe(canvas)
+    redraw()
+    return () => observer.disconnect()
+  }, [stream, experience])
+
+  useEffect(() => {
+    if (!autoStartOnMount.current) return
+    void startCamera()
+    return () => {
+      cameraRequest.current += 1
+    }
+  }, [])
+
+  useEffect(() => {
     if (previousMode.current === mode) return
     previousMode.current = mode
     capturedImageUrls.current.forEach((url) => URL.revokeObjectURL(url))
@@ -71,9 +145,16 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
     setCameraError('')
     setVerificationMessage('')
     setImageResult(null)
+    if (experience === 'live' && stream) {
+      void (async () => {
+        await stopCamera()
+        await startCamera('live')
+      })()
+    }
   }, [mode])
 
   useEffect(() => () => {
+    cameraRequest.current += 1
     capturedImageUrls.current.forEach((url) => URL.revokeObjectURL(url))
     cameraInputRef.current?.getTracks().forEach((track) => track.stop())
     cameraInputRef.current = null
@@ -83,11 +164,23 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
 
   async function startCamera(forExperience: CameraExperience = experience) {
     const requestId = ++cameraRequest.current
+    if (forExperience === 'live') {
+      livePeopleRef.current.clear()
+      hasUntrackedPeopleRef.current = false
+      lastChecklistCheckAtRef.current = Number.NEGATIVE_INFINITY
+      liveDetectionsRef.current = null
+      setDetectedPersonCount(0)
+      setReportPeople([])
+      setUntrackedDetectedPeople(0)
+      setShowAllChecklistPeople(false)
+      setLiveChecklist(emptyChecklist)
+    }
     setCameraError('')
     setIsStartingCamera(true)
     setIsVideoReady(false)
     let nextStream = cameraInputRef.current
     if (!nextStream && !navigator.mediaDevices?.getUserMedia) {
+      onCameraAccessUnavailable()
       setCameraError('Camera access is unavailable here. Check browser permissions or choose a photo.')
       setIsStartingCamera(false)
       return
@@ -101,12 +194,14 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
         })
       } catch {
         if (requestId === cameraRequest.current) {
+          onCameraAccessUnavailable()
           setCameraError('Camera access was denied or unavailable. Allow access in your browser settings and try again.')
           setIsStartingCamera(false)
         }
         return
       }
     }
+    onCameraPermissionGranted()
 
     if (requestId !== cameraRequest.current) {
       if (nextStream !== cameraInputRef.current) nextStream.getTracks().forEach((track) => track.stop())
@@ -121,6 +216,7 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
       return
     }
 
+    setStream(nextStream)
     let connection: WebRTCConnection | null = null
     try {
       connection = await webrtc.useStream({
@@ -130,13 +226,48 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
           workspaceName: 'safwan-omar',
           workflowId: 'ppe-compliance-test1',
           imageInputName: 'image',
-          streamOutputNames: ['output_image'],
+          streamOutputNames: [],
           dataOutputNames: ['predictions'],
+          extraPayload: { assessmentMode: modeRef.current },
         },
         onData: (data) => {
-          if (requestId === cameraRequest.current && forExperience === 'live') {
-            console.log('Inference results:', data)
+          if (requestId !== cameraRequest.current || forExperience !== 'live') return
+
+          const detectionFrame = readLiveDetectionFrame(data)
+          setDetectedPersonCount(countDetectedPeople(detectionFrame))
+          if (detectionFrame) {
+            liveDetectionsRef.current = detectionFrame
+            const canvas = detectionCanvasRef.current
+            const video = videoRef.current
+            if (canvas && video) drawLiveDetections(canvas, video, detectionFrame)
           }
+
+          if (modeRef.current !== 'compliance') return
+
+          const now = performance.now()
+          if (now - lastChecklistCheckAtRef.current < checklistIntervalMs) return
+          lastChecklistCheckAtRef.current = now
+
+          const observations = readLivePPEObservations(data)
+          const hasUntrackedPeople = mergeLivePPEObservations(livePeopleRef.current, observations)
+          hasUntrackedPeopleRef.current = hasUntrackedPeopleRef.current || hasUntrackedPeople
+          const summary = summarizeLiveChecklist(livePeopleRef.current, hasUntrackedPeopleRef.current)
+          setLiveChecklist((previous) => (
+            previous.people.length === summary.people.length
+            && previous.people.every((person, index) => (
+              person.personId === summary.people[index].personId
+              && person.status === summary.people[index].status
+            ))
+            &&
+            previous.observedPeople === summary.observedPeople
+            && previous.compliantPeople === summary.compliantPeople
+            && previous.nonCompliantPeople === summary.nonCompliantPeople
+            && previous.pendingPeople === summary.pendingPeople
+            && previous.hasUntrackedPeople === summary.hasUntrackedPeople
+            && previous.state === summary.state
+              ? previous
+              : summary
+          ))
         },
       })
       if (requestId !== cameraRequest.current) {
@@ -145,21 +276,11 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
         return
       }
       connectionRef.current = connection
-      const processedStream = await connection.remoteStream()
-      if (requestId !== cameraRequest.current) {
-        await connection.cleanup()
-        connectionRef.current = null
-        if (nextStream !== cameraInputRef.current) nextStream.getTracks().forEach((track) => track.stop())
-        return
-      }
-      setStream(processedStream)
       setPreviewIndex(null)
     } catch (error) {
       if (connection) {
         void connection.cleanup()
         if (connectionRef.current === connection) connectionRef.current = null
-      } else {
-        nextStream.getTracks().forEach((track) => track.stop())
       }
       if (requestId === cameraRequest.current) {
         setCameraError(
@@ -201,6 +322,7 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
       const imageBlob = await fetch(capturedImages[previewIndex]).then((response) => response.blob())
       const form = new FormData()
       form.append('image', imageBlob, `vista-capture-${previewIndex + 1}.jpg`)
+      form.append('mode', mode)
       const response = await fetch('/api/roboflow/infer-image', { method: 'POST', body: form })
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Image inference failed. Please try again.')
@@ -216,6 +338,27 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
   async function endAssessment() {
     setShowEndAssessmentPrompt(false)
     await stopCamera()
+    if (modeRef.current === 'compliance') {
+      const summary = summarizeLiveChecklist(livePeopleRef.current, hasUntrackedPeopleRef.current)
+      const statuses = new Map(summary.people.map((person) => [person.personId, person.status]))
+      const report = Array.from(livePeopleRef.current, ([personId, ppe]) => {
+        const afsWorn = ppe.get('afs')?.status === 'worn'
+        const ppeStatus = (item: LivePPEItem, fallback: LivePPEStatus): LivePPEStatus => ppe.get(item)?.status ?? fallback
+        return {
+          personId,
+          status: statuses.get(personId) ?? 'pending',
+          ppe: {
+            hardhat: afsWorn ? 'not_required' : ppeStatus('hardhat', 'unclear'),
+            vest: afsWorn ? 'not_required' : ppeStatus('vest', 'unclear'),
+            boots: ppeStatus('boots', 'unclear'),
+            harness: ppeStatus('harness', 'not_assessed'),
+            afs: ppeStatus('afs', 'not_assessed'),
+          },
+        } satisfies ComplianceReportPerson
+      })
+      setReportPeople(report)
+      setUntrackedDetectedPeople(Math.max(0, detectedPersonCount - livePeopleRef.current.size))
+    }
     setAssessmentEnded(true)
   }
 
@@ -305,11 +448,23 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
   const modeTitle = mode === 'compliance' ? 'PPE Compliance' : 'Hazard Detection'
   const previewImageUrl = previewIndex === null ? null : capturedImages[previewIndex]
   const showCameraLoader = isSwitchingExperience || isStartingCamera || (!!stream && !isVideoReady)
+  const detectedPeopleWithoutPPEStatus = Math.max(0, detectedPersonCount - liveChecklist.observedPeople)
+  const checklistPeople = [
+    ...liveChecklist.people,
+    ...Array.from({ length: detectedPeopleWithoutPPEStatus }, (_, index) => ({
+      personId: `detected-person-${index}`,
+      status: 'noncompliant' as const,
+    })),
+  ]
+  const checklistState = detectedPeopleWithoutPPEStatus > 0 ? 'noncompliant' : liveChecklist.state
 
   return (
     <main aria-label="Camera" className="mobile-camera-fullscreen">
       {stream && (
         <video autoPlay className="mobile-camera-media" muted playsInline ref={videoRef} />
+      )}
+      {stream && experience === 'live' && (
+        <canvas aria-hidden="true" className="mobile-camera-detections" ref={detectionCanvasRef} />
       )}
       {!stream && !previewImageUrl && <div aria-hidden="true" className="mobile-camera-unavailable" />}
       {previewImageUrl && (
@@ -343,14 +498,72 @@ export function MobileCameraPage({ apiStatus, mode, onModeChange, onReturnToModu
         </div>
       )}
 
+      {mode === 'compliance' && experience === 'live' && stream && !assessmentEnded && (
+        <aside
+          aria-label="Live PPE checklist status"
+          aria-live="polite"
+          className={`mobile-live-checklist mobile-live-checklist--${checklistState}`}
+        >
+          <div className="mobile-live-checklist-heading">
+            {checklistPeople.length === 0 && (
+              <span className="mobile-live-checklist-label">
+                {liveChecklist.hasUntrackedPeople ? 'Tracking people…' : 'Waiting for people'}
+              </span>
+            )}
+            {checklistPeople.length > 0 && (
+              <span className="mobile-live-checklist-count">
+                {liveChecklist.compliantPeople}/{checklistPeople.length} compliant
+              </span>
+            )}
+          </div>
+          <div
+            aria-label="Observed people PPE status"
+            className={`mobile-live-checklist-dots ${showAllChecklistPeople ? 'mobile-live-checklist-dots--expanded' : ''}`}
+            role="list"
+          >
+            {(showAllChecklistPeople ? checklistPeople : checklistPeople.slice(0, 10)).map((person, index) => (
+              <span
+                aria-label={`Person ${index + 1}: ${person.status === 'compliant' ? 'compliant' : person.status === 'noncompliant' ? 'not compliant' : 'needs review'}`}
+                className={`mobile-live-checklist-dot mobile-live-checklist-dot--${person.status}`}
+                key={person.personId}
+                role="listitem"
+                title={`Person ${index + 1}: ${person.status === 'compliant' ? 'compliant' : person.status === 'noncompliant' ? 'not compliant' : 'needs review'}`}
+              />
+            ))}
+          </div>
+          {checklistPeople.length > 10 && (
+            <button
+              aria-expanded={showAllChecklistPeople}
+              className="mobile-live-checklist-toggle"
+              onClick={() => setShowAllChecklistPeople((shown) => !shown)}
+              type="button"
+            >
+              {showAllChecklistPeople ? 'Show fewer' : `Show ${checklistPeople.length - 10} more`}
+            </button>
+          )}
+          {liveChecklist.hasUntrackedPeople && (
+            <span className="mobile-live-checklist-note">Some detections are not tracked</span>
+          )}
+        </aside>
+      )}
+
       {assessmentEnded ? (
-        <section aria-labelledby="assessment-ended-title" className="mobile-camera-ended-panel">
-          <span className="mobile-camera-prompt-icon"><Icon className="size-7" name="check" /></span>
-          <h1 id="assessment-ended-title">Assessment ended</h1>
-          <p>Live detection has stopped. Choose what you’d like to do next.</p>
-          <button className="button-primary" onClick={onReturnToModules} type="button">Return to modules</button>
-          <button className="mobile-camera-ended-restart" onClick={() => { setAssessmentEnded(false); void startCamera('live') }} type="button">Start a new live assessment</button>
-        </section>
+        mode === 'compliance' ? (
+          <MobileComplianceReportPage
+            people={reportPeople}
+            untrackedDetectedPeople={untrackedDetectedPeople}
+            onReturnToModules={onReturnToModules}
+            onStartNewAssessment={() => { setAssessmentEnded(false); void startCamera('live') }}
+          />
+        ) : (
+          <section aria-labelledby="assessment-ended-title" className="mobile-camera-ended-panel">
+            <span className="mobile-camera-prompt-icon"><Icon className="size-7" name="check" /></span>
+            <h1 id="assessment-ended-title">Assessment ended</h1>
+            <p>Live detection has stopped. Choose what you’d like to do next.</p>
+            <button className="button-primary" onClick={onReturnToModules} type="button">Return to modules</button>
+            <button className="mobile-camera-ended-restart" onClick={() => { setAssessmentEnded(false); void startCamera('live') }} type="button">Start a new live assessment</button>
+          </section>
+        )
       ) : null}
 
       {!assessmentEnded && !stream && !previewImageUrl && !isStartingCamera && !isSwitchingExperience && (

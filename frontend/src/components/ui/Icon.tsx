@@ -11,6 +11,7 @@ export type IconName =
   | 'cloud-offline'
   | 'file'
   | 'grid'
+  | 'home'
   | 'plus'
   | 'plug-connected'
   | 'qr'
@@ -41,6 +42,7 @@ const paths: Record<IconName, string> = {
   'cloud-offline': 'M8 18H6a4 4 0 0 1-1-7.9A6 6 0 0 1 16.5 7M22 12a4.5 4.5 0 0 1-2.5 4M2 2l20 20',
   file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 16h8m-8 4h8',
   grid: 'M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z',
+  home: 'm3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z',
   plus: 'M12 5v14m-7-7h14',
   'plug-connected': 'M9 7V3m6 4V3m-8 4h10v4a5 5 0 0 1-5 5v0a5 5 0 0 1-5-5V7Zm5 9v5m-4 0h8',
   qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM19 14v2m-5 3h3m2 2h2v-4m-3-3h3',

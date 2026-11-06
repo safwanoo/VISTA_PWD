@@ -70,8 +70,32 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 The Roboflow WebRTC initialization endpoint is `POST /api/roboflow/init-webrtc`.
 The Vite development server proxies it to FastAPI, so the browser does not call
 Roboflow's serverless endpoint directly. The backend only permits the workspace
-and workflow configured in `backend/.env`. Do not deploy this endpoint publicly
-until application authentication and request rate limits are in place.
+and mode-specific workflows configured in `backend/.env`. Configure
+`ROBOFLOW_COMPLIANCE_WORKFLOW_ID` and `ROBOFLOW_HAZARD_WORKFLOW_ID`; the legacy
+`ROBOFLOW_WORKFLOW_ID` is accepted as the compliance workflow if the new
+compliance variable is unset. Do not deploy this endpoint publicly until
+application authentication and request rate limits are in place.
+
+### PPE checklist rules
+
+The backend checklist evaluator consumes Roboflow `person_ppe` entries. The
+current default requires a hardhat, safety vest, and safety boots. A detected
+arc-flash suit (AFS) automatically makes the hardhat and vest not required;
+boots remain required. A harness is recorded but is not part of compliance.
+Missing required PPE makes a person non-compliant, while unclear or unobserved
+required PPE leaves that person pending review. The person-based percentage is
+only calculated when all observed people have a resolved status.
+
+The backend evaluator handles one set of person observations at a time. The
+live camera's provisional compliance indicator accumulates observations by
+Roboflow temporary person ID for the current camera session; those IDs may
+change after occlusion or a person leaving and returning. This indicator is
+not a saved or reviewed site report, and duplicate person entries still need
+review before finalizing results. Ending a compliance session opens a local
+report review with per-person PPE states and duplicate removal; the report is
+not persisted and is lost when leaving the review. Live mode displays the
+device camera preview with detection boxes drawn from the latest Roboflow data
+response, rather than displaying a second processed video stream.
 
 Linux or Mac environment 
 ```

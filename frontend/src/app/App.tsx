@@ -25,6 +25,7 @@ export default function App() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
   const [mobileView, setMobileView] = useState<MobileNavigationItem>('home')
   const [cameraMode, setCameraMode] = useState<MobileCameraMode>('compliance')
+  const [cameraPermissionGranted, setCameraPermissionGranted] = useState(false)
 
   const checkApi = useCallback(async () => {
     setApiStatus('checking')
@@ -64,7 +65,10 @@ export default function App() {
     const renderCamera = (mode: MobileCameraMode) => (
       <MobileCameraPage
         apiStatus={apiStatus}
+        autoStartCamera={cameraPermissionGranted}
         mode={mode}
+        onCameraPermissionGranted={() => setCameraPermissionGranted(true)}
+        onCameraAccessUnavailable={() => setCameraPermissionGranted(false)}
         onReturnToModules={() => setMobileView('home')}
         onModeChange={(nextMode) => {
           setCameraMode(nextMode)
