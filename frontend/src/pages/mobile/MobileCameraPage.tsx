@@ -14,12 +14,17 @@ import {
 } from '../../features/compliance/liveChecklist'
 import {
   MobileComplianceReportPage,
+  type ComplianceReportImage,
   type ComplianceReportPerson,
 } from './MobileComplianceReportPage'
 import {
   countDetectedPeople,
+  drawDetectionAnnotations,
   drawLiveDetections,
   readLiveDetectionFrame,
+  smoothLiveDetectionFrame,
+  type LiveDetection,
+  type LiveDetectionSmoother,
   type LiveDetectionFrame,
 } from '../../features/compliance/liveDetections'
 import { connectors, webrtc } from '@roboflow/inference-sdk'
@@ -53,6 +58,86 @@ type MobileCameraPageProps = {
 
 type CameraExperience = 'live' | 'image'
 
+function getCenterCrop(sourceWidth: number, sourceHeight: number, targetAspectRatio: number) {
+  const sourceAspectRatio = sourceWidth / sourceHeight
+  if (sourceAspectRatio > targetAspectRatio) {
+    const width = sourceHeight * targetAspectRatio
+    return { x: (sourceWidth - width) / 2, y: 0, width, height: sourceHeight }
+  }
+
+  const height = sourceWidth / targetAspectRatio
+  return { x: 0, y: (sourceHeight - height) / 2, width: sourceWidth, height }
+}
+
+function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob)
+      else reject(new Error('The image could not be prepared for analysis. Please try again.'))
+    }, 'image/jpeg', 0.9)
+  })
+}
+
+async function createAnnotatedImageUrl(imageUrl: string, frame: LiveDetectionFrame | null) {
+  if (!frame) return imageUrl
+  const image = new Image()
+  image.src = imageUrl
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  drawDetectionAnnotations(canvas, image, frame)
+  return canvas.toDataURL('image/jpeg', 0.9)
+}
+
+function isPersonDetection(detection: LiveDetection) {
+  const className = detection.className.trim().toLowerCase()
+  return className === 'person' || className === 'person_ppe'
+}
+
+function toReportPerson(
+  detection: LiveDetection,
+  id: string,
+  personNumber: number,
+  imageNumber: number,
+): ComplianceReportPerson {
+  const ppe: ComplianceReportPerson['ppe'] = {
+    hardhat: 'unclear',
+    vest: 'unclear',
+    boots: 'unclear',
+    harness: 'not_assessed',
+    afs: 'not_assessed',
+  }
+  const ppeItemByLabel: Record<string, keyof ComplianceReportPerson['ppe']> = {
+    hardhat: 'hardhat',
+    vest: 'vest',
+    shoes: 'boots',
+    afs: 'afs',
+    harness: 'harness',
+  }
+  for (const badge of detection.ppe) {
+    const item = ppeItemByLabel[badge.label.toLowerCase()]
+    if (item) ppe[item] = badge.status
+  }
+
+  for (const item of ['hardhat', 'vest', 'boots'] as const) {
+    if (ppe[item] === 'not_assessed') ppe[item] = 'unclear'
+  }
+
+  if (ppe.afs === 'worn') {
+    ppe.hardhat = 'not_required'
+    ppe.vest = 'not_required'
+  }
+  const requiredStatuses = ppe.afs === 'worn'
+    ? [ppe.boots]
+    : [ppe.hardhat, ppe.vest, ppe.boots]
+  const status = requiredStatuses.includes('missing')
+    ? 'noncompliant'
+    : requiredStatuses.every((item) => item === 'worn')
+      ? 'compliant'
+      : 'pending'
+
+  return { personId: id, personNumber, imageNumber, ppe, status }
+}
+
 export function MobileCameraPage({
   apiStatus,
   autoStartCamera,
@@ -62,9 +147,11 @@ export function MobileCameraPage({
   onModeChange,
   onReturnToModules,
 }: MobileCameraPageProps) {
+  const previewContainerRef = useRef<HTMLElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const detectionCanvasRef = useRef<HTMLCanvasElement>(null)
   const liveDetectionsRef = useRef<LiveDetectionFrame | null>(null)
+  const liveDetectionSmootherRef = useRef<LiveDetectionSmoother>(new Map())
   const capturedImageUrls = useRef<string[]>([])
   const previousMode = useRef(mode)
   const modeRef = useRef(mode)
@@ -83,19 +170,53 @@ export function MobileCameraPage({
   const [detectedPersonCount, setDetectedPersonCount] = useState(0)
   const [showAllChecklistPeople, setShowAllChecklistPeople] = useState(false)
   const [capturedImages, setCapturedImages] = useState<string[]>([])
+  const [reportImages, setReportImages] = useState<ComplianceReportImage[]>([])
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const [isCapturing, setIsCapturing] = useState(false)
   const [cameraError, setCameraError] = useState('')
-  const [verificationMessage, setVerificationMessage] = useState('')
   const [experience, setExperience] = useState<CameraExperience>('live')
   const [isStartingCamera, setIsStartingCamera] = useState(false)
   const [isSwitchingExperience, setIsSwitchingExperience] = useState(false)
   const [isVideoReady, setIsVideoReady] = useState(false)
   const [isSendingImage, setIsSendingImage] = useState(false)
-  const [imageResult, setImageResult] = useState<unknown>(null)
+  const [analysisProgress, setAnalysisProgress] = useState('')
   const [showEndAssessmentPrompt, setShowEndAssessmentPrompt] = useState(false)
   const [assessmentEnded, setAssessmentEnded] = useState(false)
   modeRef.current = mode
+
+  function getPreviewAspectRatio() {
+    const { clientWidth, clientHeight } = previewContainerRef.current ?? document.documentElement
+    return clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : window.innerWidth / window.innerHeight
+  }
+
+  async function cropImageToPreview(blob: Blob) {
+    const imageUrl = URL.createObjectURL(blob)
+    try {
+      const image = new Image()
+      image.src = imageUrl
+      await image.decode()
+      const crop = getCenterCrop(image.naturalWidth, image.naturalHeight, getPreviewAspectRatio())
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(crop.width))
+      canvas.height = Math.max(1, Math.round(crop.height))
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('The image could not be prepared for analysis. Please try again.')
+      context.drawImage(
+        image,
+        crop.x,
+        crop.y,
+        crop.width,
+        crop.height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      )
+      return await canvasToJpeg(canvas)
+    } finally {
+      URL.revokeObjectURL(imageUrl)
+    }
+  }
 
   useEffect(() => {
     const video = videoRef.current
@@ -124,7 +245,32 @@ export function MobileCameraPage({
     const observer = new ResizeObserver(redraw)
     observer.observe(canvas)
     redraw()
-    return () => observer.disconnect()
+    let animationFrameId = 0
+    let videoFrameCallbackId: number | null = null
+    let stopped = false
+
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const onVideoFrame = () => {
+        if (stopped) return
+        redraw()
+        videoFrameCallbackId = video.requestVideoFrameCallback(onVideoFrame)
+      }
+      videoFrameCallbackId = video.requestVideoFrameCallback(onVideoFrame)
+    } else {
+      const onAnimationFrame = () => {
+        if (stopped) return
+        redraw()
+        animationFrameId = window.requestAnimationFrame(onAnimationFrame)
+      }
+      animationFrameId = window.requestAnimationFrame(onAnimationFrame)
+    }
+
+    return () => {
+      stopped = true
+      observer.disconnect()
+      if (animationFrameId) window.cancelAnimationFrame(animationFrameId)
+      if (videoFrameCallbackId !== null) video.cancelVideoFrameCallback(videoFrameCallbackId)
+    }
   }, [stream, experience])
 
   useEffect(() => {
@@ -143,8 +289,7 @@ export function MobileCameraPage({
     setCapturedImages([])
     setPreviewIndex(null)
     setCameraError('')
-    setVerificationMessage('')
-    setImageResult(null)
+    setReportImages([])
     if (experience === 'live' && stream) {
       void (async () => {
         await stopCamera()
@@ -169,6 +314,7 @@ export function MobileCameraPage({
       hasUntrackedPeopleRef.current = false
       lastChecklistCheckAtRef.current = Number.NEGATIVE_INFINITY
       liveDetectionsRef.current = null
+      liveDetectionSmootherRef.current.clear()
       setDetectedPersonCount(0)
       setReportPeople([])
       setUntrackedDetectedPeople(0)
@@ -233,14 +379,13 @@ export function MobileCameraPage({
         onData: (data) => {
           if (requestId !== cameraRequest.current || forExperience !== 'live') return
 
-          const detectionFrame = readLiveDetectionFrame(data)
+          const rawDetectionFrame = readLiveDetectionFrame(data)
+          const detectionFrame = rawDetectionFrame
+            ? smoothLiveDetectionFrame(rawDetectionFrame, liveDetectionSmootherRef.current)
+            : null
+          if (!rawDetectionFrame) liveDetectionSmootherRef.current.clear()
+          liveDetectionsRef.current = detectionFrame
           setDetectedPersonCount(countDetectedPeople(detectionFrame))
-          if (detectionFrame) {
-            liveDetectionsRef.current = detectionFrame
-            const canvas = detectionCanvasRef.current
-            const video = videoRef.current
-            if (canvas && video) drawLiveDetections(canvas, video, detectionFrame)
-          }
 
           if (modeRef.current !== 'compliance') return
 
@@ -301,8 +446,7 @@ export function MobileCameraPage({
     setAssessmentEnded(false)
     setExperience(next)
     setCameraError('')
-    setImageResult(null)
-    setVerificationMessage('')
+    setReportImages([])
     setPreviewIndex(null)
     setIsVideoReady(false)
     try {
@@ -313,25 +457,64 @@ export function MobileCameraPage({
     }
   }
 
-  async function sendImageForInference() {
-    if (previewIndex === null || isSendingImage) return
+  async function analyzeImages() {
+    if (capturedImages.length === 0 || isSendingImage) return
     setIsSendingImage(true)
     setCameraError('')
-    setImageResult(null)
+    setAnalysisProgress('')
     try {
-      const imageBlob = await fetch(capturedImages[previewIndex]).then((response) => response.blob())
-      const form = new FormData()
-      form.append('image', imageBlob, `vista-capture-${previewIndex + 1}.jpg`)
-      form.append('mode', mode)
-      const response = await fetch('/api/roboflow/infer-image', { method: 'POST', body: form })
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.detail || 'Image inference failed. Please try again.')
-      setImageResult(body)
-      setVerificationMessage('Image analyzed. Results are shown below.')
+      const images: ComplianceReportImage[] = []
+      const people: ComplianceReportPerson[] = []
+      let personNumber = 0
+      for (const [index, imageUrl] of capturedImages.entries()) {
+        setAnalysisProgress(`Analyzing image ${index + 1} of ${capturedImages.length}…`)
+        const imageBlob = await fetch(imageUrl).then((response) => response.blob())
+        const form = new FormData()
+        form.append('image', imageBlob, `vista-capture-${index + 1}.jpg`)
+        form.append('mode', mode)
+        const response = await fetch('/api/roboflow/infer-image', { method: 'POST', body: form })
+        const body: unknown = await response.json()
+        if (!response.ok) {
+          const detail = typeof body === 'object' && body !== null && 'detail' in body
+            && typeof body.detail === 'string'
+            ? body.detail
+            : 'Image inference failed. Please try again.'
+          throw new Error(`Image ${index + 1}: ${detail}`)
+        }
+
+        const frame = readLiveDetectionFrame(body)
+        const reportFrame = frame && mode === 'compliance'
+          ? { ...frame, detections: frame.detections.filter(isPersonDetection) }
+          : frame
+        const personNumberOffset = personNumber
+        if (mode === 'compliance') personNumber += reportFrame?.detections.length ?? 0
+        images.push({
+          imageNumber: index + 1,
+          annotatedImageUrl: await createAnnotatedImageUrl(imageUrl, reportFrame),
+          detections: reportFrame?.detections ?? [],
+        })
+        if (mode === 'compliance') {
+          reportFrame?.detections.forEach((detection, detectionIndex) => {
+            people.push(toReportPerson(
+              detection,
+              `image-${index + 1}-${detection.detectionId ?? detectionIndex + 1}`,
+              personNumberOffset + detectionIndex + 1,
+              index + 1,
+            ))
+          })
+        }
+      }
+
+      setReportImages(images)
+      setReportPeople(people)
+      setUntrackedDetectedPeople(0)
+      await stopCamera()
+      setAssessmentEnded(true)
     } catch (error) {
       setCameraError(error instanceof Error ? error.message : 'Could not send this image for analysis.')
     } finally {
       setIsSendingImage(false)
+      setAnalysisProgress('')
     }
   }
 
@@ -341,11 +524,13 @@ export function MobileCameraPage({
     if (modeRef.current === 'compliance') {
       const summary = summarizeLiveChecklist(livePeopleRef.current, hasUntrackedPeopleRef.current)
       const statuses = new Map(summary.people.map((person) => [person.personId, person.status]))
-      const report = Array.from(livePeopleRef.current, ([personId, ppe]) => {
+      const report = Array.from(livePeopleRef.current, ([personId, ppe], index) => {
         const afsWorn = ppe.get('afs')?.status === 'worn'
         const ppeStatus = (item: LivePPEItem, fallback: LivePPEStatus): LivePPEStatus => ppe.get(item)?.status ?? fallback
         return {
           personId,
+          personNumber: index + 1,
+          imageNumber: null,
           status: statuses.get(personId) ?? 'pending',
           ppe: {
             hardhat: afsWorn ? 'not_required' : ppeStatus('hardhat', 'unclear'),
@@ -360,6 +545,18 @@ export function MobileCameraPage({
       setUntrackedDetectedPeople(Math.max(0, detectedPersonCount - livePeopleRef.current.size))
     }
     setAssessmentEnded(true)
+  }
+
+  function startNewAssessment() {
+    capturedImageUrls.current.forEach((url) => URL.revokeObjectURL(url))
+    capturedImageUrls.current = []
+    setCapturedImages([])
+    setPreviewIndex(null)
+    setReportImages([])
+    setReportPeople([])
+    setAssessmentEnded(false)
+    setExperience('live')
+    void startCamera('live')
   }
 
   async function stopCamera(keepCameraInput = false) {
@@ -396,9 +593,26 @@ export function MobileCameraPage({
     capturedImageUrls.current = [...capturedImageUrls.current, url]
     setCapturedImages(capturedImageUrls.current)
     setPreviewIndex(capturedImageUrls.current.length - 1)
+    setReportImages([])
     setCameraError('')
     if (capturedImageUrls.current.length === maxCapturedImages) void stopCamera()
     return true
+  }
+
+  function removeCapturedImage(index: number) {
+    const imageUrl = capturedImageUrls.current[index]
+    if (!imageUrl) return
+    URL.revokeObjectURL(imageUrl)
+    const nextImages = capturedImageUrls.current.filter((_, imageIndex) => imageIndex !== index)
+    capturedImageUrls.current = nextImages
+    setCapturedImages(nextImages)
+    setPreviewIndex((current) => {
+      if (current === null) return null
+      if (current === index) return nextImages.length > 0 ? Math.min(index, nextImages.length - 1) : null
+      return current > index ? current - 1 : current
+    })
+    setReportImages([])
+    setCameraError('')
   }
 
   function capturePhoto() {
@@ -410,9 +624,10 @@ export function MobileCameraPage({
       return
     }
 
+    const crop = getCenterCrop(video.videoWidth, video.videoHeight, getPreviewAspectRatio())
     const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    canvas.width = Math.max(1, Math.round(crop.width))
+    canvas.height = Math.max(1, Math.round(crop.height))
     const context = canvas.getContext('2d')
     if (!context) {
       setCameraError('The photo could not be captured. Please try again.')
@@ -421,28 +636,60 @@ export function MobileCameraPage({
 
     capturePending.current = true
     setIsCapturing(true)
-    context.drawImage(video, 0, 0, canvas.width, canvas.height)
-    canvas.toBlob((blob) => {
+    context.drawImage(
+      video,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    )
+    void canvasToJpeg(canvas).then((blob) => {
       capturePending.current = false
       setIsCapturing(false)
-      if (!blob) {
-        setCameraError('The photo could not be captured. Please try again.')
-        return
-      }
-
       addCapturedImage(blob)
-    }, 'image/jpeg', 0.9)
+    }).catch((error: unknown) => {
+      capturePending.current = false
+      setIsCapturing(false)
+      setCameraError(error instanceof Error ? error.message : 'The photo could not be captured. Please try again.')
+    })
   }
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0]
-    if (!file) return
-    if (!addCapturedImage(file)) {
-      event.currentTarget.value = ''
+  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (files.length === 0) return
+    const remainingSlots = maxCapturedImages - capturedImageUrls.current.length
+    if (remainingSlots <= 0) {
+      setCameraError(`You can capture up to ${maxCapturedImages} images in this session.`)
       return
     }
-    void stopCamera()
-    event.currentTarget.value = ''
+
+    let errorMessage = files.length > remainingSlots
+      ? `Only ${remainingSlots} more image${remainingSlots === 1 ? '' : 's'} can be added.`
+      : ''
+    const previousImageCount = capturedImageUrls.current.length
+    for (const file of files.slice(0, remainingSlots)) {
+      try {
+        const croppedImage = await cropImageToPreview(file)
+        addCapturedImage(croppedImage)
+      } catch (error) {
+        errorMessage = error instanceof Error
+          ? `${file.name}: ${error.message}`
+          : `Could not prepare ${file.name} for analysis.`
+      }
+    }
+    if (
+      capturedImageUrls.current.length > previousImageCount
+      && capturedImageUrls.current.length < maxCapturedImages
+    ) {
+      void stopCamera()
+    }
+    if (errorMessage) setCameraError(errorMessage)
   }
 
   const modeTitle = mode === 'compliance' ? 'PPE Compliance' : 'Hazard Detection'
@@ -459,7 +706,7 @@ export function MobileCameraPage({
   const checklistState = detectedPeopleWithoutPPEStatus > 0 ? 'noncompliant' : liveChecklist.state
 
   return (
-    <main aria-label="Camera" className="mobile-camera-fullscreen">
+    <main aria-label="Camera" className="mobile-camera-fullscreen" ref={previewContainerRef}>
       {stream && (
         <video autoPlay className="mobile-camera-media" muted playsInline ref={videoRef} />
       )}
@@ -480,7 +727,7 @@ export function MobileCameraPage({
            <button
             aria-label={`Switch to ${experience === 'live' ? 'send image' : 'live'} mode`}
             className="mobile-camera-experience-toggle"
-            disabled={isSwitchingExperience}
+            disabled={isSwitchingExperience || isSendingImage}
             onClick={() => void changeExperience(experience === 'live' ? 'image' : 'live')}
             type="button"
           >
@@ -548,12 +795,14 @@ export function MobileCameraPage({
       )}
 
       {assessmentEnded ? (
-        mode === 'compliance' ? (
+        mode === 'compliance' || reportImages.length > 0 ? (
           <MobileComplianceReportPage
+            mode={mode}
             people={reportPeople}
+            images={reportImages}
             untrackedDetectedPeople={untrackedDetectedPeople}
             onReturnToModules={onReturnToModules}
-            onStartNewAssessment={() => { setAssessmentEnded(false); void startCamera('live') }}
+            onStartNewAssessment={startNewAssessment}
           />
         ) : (
           <section aria-labelledby="assessment-ended-title" className="mobile-camera-ended-panel">
@@ -578,9 +827,8 @@ export function MobileCameraPage({
         </section>
       )}
 
-      {stream && cameraError && <p className="camera-message mobile-camera-error" role="alert">{cameraError}</p>}
-      {verificationMessage && (
-        <p className="mobile-camera-verification-message" role="status">{verificationMessage}</p>
+      {cameraError && (stream || previewImageUrl) && (
+        <p className="camera-message mobile-camera-error" role="alert">{cameraError}</p>
       )}
 
       {showEndAssessmentPrompt && (
@@ -611,17 +859,28 @@ export function MobileCameraPage({
         {experience === 'image' && capturedImages.length > 0 && (
           <div aria-label="Captured image previews" className="mobile-camera-thumbnail-list">
             {capturedImages.map((imageUrl, index) => (
-              <button
-                aria-label={`Preview captured image ${index + 1}`}
-                aria-pressed={previewIndex === index}
-                className={`mobile-camera-thumbnail ${previewIndex === index ? 'mobile-camera-thumbnail-active' : ''}`}
-                key={imageUrl}
-                onClick={() => setPreviewIndex(index)}
-                type="button"
-              >
-                <img alt="" src={imageUrl} />
-                <span>{index + 1}</span>
-              </button>
+              <div className="mobile-camera-thumbnail-item" key={imageUrl}>
+                <button
+                  aria-label={`Preview captured image ${index + 1}`}
+                  aria-pressed={previewIndex === index}
+                  className={`mobile-camera-thumbnail ${previewIndex === index ? 'mobile-camera-thumbnail-active' : ''}`}
+                  disabled={isSendingImage}
+                  onClick={() => setPreviewIndex(index)}
+                  type="button"
+                >
+                  <img alt="" src={imageUrl} />
+                  <span>{index + 1}</span>
+                </button>
+                <button
+                  aria-label={`Remove image ${index + 1}`}
+                  className="mobile-camera-thumbnail-remove"
+                  disabled={isSendingImage}
+                  onClick={() => removeCapturedImage(index)}
+                  type="button"
+                >
+                  ×
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -630,6 +889,7 @@ export function MobileCameraPage({
           <button
             aria-pressed={mode === 'compliance'}
             className={`mobile-camera-mode ${mode === 'compliance' ? 'mobile-camera-mode-active' : ''}`}
+            disabled={isSendingImage}
             onClick={() => onModeChange('compliance')}
             type="button"
           >
@@ -639,6 +899,7 @@ export function MobileCameraPage({
           <button
             aria-pressed={mode === 'hazard'}
             className={`mobile-camera-mode ${mode === 'hazard' ? 'mobile-camera-mode-active' : ''}`}
+            disabled={isSendingImage}
             onClick={() => onModeChange('hazard')}
             type="button"
           >
@@ -654,20 +915,11 @@ export function MobileCameraPage({
             </button>
           ) : experience === 'live' && !stream && assessmentEnded ? null : experience === 'live' ? (
             <span className="mobile-camera-control-hint">Start live detection to begin assessment</span>
-          ) : capturedImages.length >= maxCapturedImages ? (
-            <button
-              className="button-primary mobile-camera-verify"
-              onClick={() => setVerificationMessage('Verification is not connected yet. Your images have not been uploaded.')}
-              type="button"
-            >
-              <Icon className="size-4" name="sparkles" />
-              Start {mode === 'compliance' ? 'PPE' : 'hazard'} verification
-            </button>
           ) : stream && previewIndex === null ? (
             <button
               aria-label={`Capture ${modeTitle} image`}
               className="mobile-camera-capture"
-              disabled={isCapturing || capturedImages.length >= maxCapturedImages}
+              disabled={isCapturing || isSendingImage || capturedImages.length >= maxCapturedImages}
               onClick={capturePhoto}
               type="button"
             >
@@ -684,21 +936,20 @@ export function MobileCameraPage({
           ) : (
             <span className="mobile-camera-control-hint">Enable camera to capture</span>
           )}
-          {experience === 'image' && capturedImages.length < maxCapturedImages && (
+          {experience === 'image' && capturedImages.length < maxCapturedImages && !isSendingImage && (
             <label className="button-secondary mobile-camera-upload">
               <Icon className="size-4" name="file" />
-              <span>Choose photo</span>
-              <input accept="image/*" capture="environment" onChange={handleFileChange} type="file" />
+              <span>Choose photos</span>
+              <input accept="image/*" disabled={isSendingImage} multiple onChange={handleFileChange} type="file" />
             </label>
           )}
         </div>
-        {experience === 'image' && previewImageUrl && (
-          <button className="button-primary mobile-camera-verify" disabled={isSendingImage} onClick={() => void sendImageForInference()} type="button">
+        {experience === 'image' && capturedImages.length > 0 && (
+          <button className="button-primary mobile-camera-verify" disabled={isSendingImage} onClick={() => void analyzeImages()} type="button">
             <Icon className="size-4" name="sparkles" />
-            {isSendingImage ? 'Analyzing image…' : 'Analyze image'}
+            {isSendingImage ? analysisProgress || 'Analyzing images…' : `Analyze ${capturedImages.length} image${capturedImages.length === 1 ? '' : 's'}`}
           </button>
         )}
-        {experience === 'image' && imageResult !== null && <pre className="mobile-camera-result" aria-label="Image inference results">{JSON.stringify(imageResult, null, 2)}</pre>}
       </section>
     </main>
   )

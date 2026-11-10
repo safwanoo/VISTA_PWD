@@ -19,13 +19,14 @@ export function MobileHomePage({ apiStatus, onSelectMode }: MobileHomePageProps)
         </header>
 
         <section className="mobile-app-heading">
-          <h1>Home</h1>
-          <p>Select one of the modules below to get started.</p>
+          <span className="mobile-app-eyebrow">Site safety</span>
+          <h1>Start an assessment</h1>
+          <p>Check PPE compliance or identify hazards around your site.</p>
         </section>
 
-        <section aria-label="home modules" className="home-module-grid">
+        <section aria-label="Assessment modules" className="home-module-grid">
           <button
-            className="home-module-card home-module-card--selectable"
+            className="home-module-card home-module-card--selectable home-module-card--featured"
             onClick={() => onSelectMode('compliance')}
             type="button"
           >
@@ -38,6 +39,9 @@ export function MobileHomePage({ apiStatus, onSelectMode }: MobileHomePageProps)
             <div className="home-module-content">
               <h2>PPE compliance</h2>
               <p>Check safety gear against work requirements.</p>
+              <span className="home-module-card-action">
+                Start assessment <Icon className="size-4" name="arrow-right" />
+              </span>
             </div>
           </button>
 
@@ -56,6 +60,9 @@ export function MobileHomePage({ apiStatus, onSelectMode }: MobileHomePageProps)
               <div className="home-module-content">
                 <h2>Hazard Detection</h2>
                 <p>Identify site hazards and recommended controls.</p>
+                <span className="home-module-card-action">
+                  Start assessment <Icon className="size-4" name="arrow-right" />
+                </span>
               </div>
             </button>
 
@@ -72,6 +79,7 @@ export function MobileHomePage({ apiStatus, onSelectMode }: MobileHomePageProps)
               <div className="home-module-content">
                 <h2>Tool Inspection</h2>
                 <p>Scan tools to check for missing parts or damage.</p>
+                <span className="home-module-card-action">Coming soon</span>
               </div>
             </article>
           </div>

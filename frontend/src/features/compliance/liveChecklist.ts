@@ -30,6 +30,7 @@ const ppeAliases: Record<string, LivePPEItem> = {
   safety_footwear: 'boots',
   harness: 'harness',
   full_body_harness: 'harness',
+  fullbody_harness: 'harness',
   afs: 'afs',
   arc_flash_suit: 'afs',
 }
@@ -60,6 +61,7 @@ function findPersonEntries(value: unknown, depth = 0): unknown[] {
   if (!isRecord(value)) return []
 
   if (Array.isArray(value.person_ppe)) return value.person_ppe
+  if (Array.isArray(value.person_ppe_raw)) return value.person_ppe_raw
 
   return ['serialized_output_data', 'predictions', 'data', 'outputs', 'results']
     .flatMap((key) => findPersonEntries(value[key], depth + 1))
