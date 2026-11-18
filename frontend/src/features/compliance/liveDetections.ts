@@ -1,4 +1,10 @@
-import type { LivePPEStatus } from './liveChecklist'
+import {
+  PPE_WORN_CONFIDENCE_THRESHOLD,
+  readPPEConfidence,
+  resolvePPEStatus,
+  type LivePPEItem,
+  type LivePPEStatus,
+} from './liveChecklist'
 
 export type LivePPEBadge = {
   label: string
@@ -27,23 +33,30 @@ export type LiveDetectionSmoother = Map<string, Pick<LiveDetection, 'x' | 'y' | 
 
 type JsonRecord = Record<string, unknown>
 
-const ppeLabels: Record<string, string> = {
-  hardhat: 'Hardhat',
-  hard_hat: 'Hardhat',
-  helmet: 'Hardhat',
+const ppeItems: Record<string, LivePPEItem> = {
+  hardhat: 'hardhat',
+  hard_hat: 'hardhat',
+  helmet: 'hardhat',
+  vest: 'vest',
+  safety_vest: 'vest',
+  shoe: 'boots',
+  shoes: 'boots',
+  boots: 'boots',
+  safety_boots: 'boots',
+  safety_footwear: 'boots',
+  afs: 'afs',
+  arc_flash_suit: 'afs',
+  harness: 'harness',
+  fullbody_harness: 'harness',
+  full_body_harness: 'harness',
+}
+
+const ppeBadgeLabels: Record<LivePPEItem, string> = {
+  hardhat: 'Helmet',
   vest: 'Vest',
-  safety_vest: 'Vest',
-  shoe: 'Shoes',
-  shoes: 'Shoes',
-  boots: 'Boots',
-  safety_boots: 'Boots',
-  safety_footwear: 'Boots',
-  afs: 'AFS',
-  arc_flash_suit: 'AFS',
+  boots: 'Shoes',
   harness: 'Harness',
-  fullbody_harness: 'Harness',
-  full_body_harness: 'Harness',
-  linesman_belt: 'Belt',
+  afs: 'AFS',
 }
 
 const ppeStatuses: Record<string, LivePPEStatus> = {
@@ -67,37 +80,82 @@ function normalizeKey(value: string) {
   return value.trim().toLowerCase().replace(/[\s-]+/g, '_')
 }
 
-function readPPEBadges(value: unknown): LivePPEBadge[] {
+function readPPEBadges(value: unknown, evidence: unknown): LivePPEBadge[] {
   const rawPPE = isRecord(value) ? value : {}
-  const statuses = new Map<string, LivePPEStatus>()
+  const rawEvidence = isRecord(evidence) ? evidence : {}
+  const statuses = new Map<LivePPEItem, LivePPEStatus>()
   for (const [rawName, rawStatus] of Object.entries(rawPPE)) {
     const key = normalizeKey(rawName)
-    if (!ppeLabels[key] || typeof rawStatus !== 'string') continue
-    statuses.set(key, ppeStatuses[normalizeKey(rawStatus)] ?? 'unclear')
+    const item = ppeItems[key]
+    if (!item || typeof rawStatus !== 'string') continue
+    const status = ppeStatuses[normalizeKey(rawStatus)] ?? 'unclear'
+    const evidenceConfidence = Object.entries(rawEvidence)
+      .find(([name]) => ppeItems[normalizeKey(name)] === item)?.[1]
+    statuses.set(item, resolvePPEStatus(status, readPPEConfidence(evidenceConfidence)))
   }
 
+  const confidenceFor = (item: LivePPEItem) => Object.entries(rawEvidence)
+    .find(([name]) => ppeItems[normalizeKey(name)] === item)?.[1]
+  const statusFor = (item: LivePPEItem) => resolvePPEStatus(
+    statuses.get(item) ?? 'unclear',
+    readPPEConfidence(confidenceFor(item)),
+  )
   const requiredBadges: LivePPEBadge[] = [
-    { label: 'Helmet', status: statuses.get('hardhat') ?? statuses.get('hard_hat') ?? statuses.get('helmet') ?? 'unclear' },
-    { label: 'Vest', status: statuses.get('vest') ?? statuses.get('safety_vest') ?? 'unclear' },
-    {
-      label: 'Shoes',
-      status: statuses.get('boots')
-        ?? statuses.get('safety_boots')
-        ?? statuses.get('safety_footwear')
-        ?? statuses.get('shoe')
-        ?? statuses.get('shoes')
-        ?? 'unclear',
-    },
+    { label: 'Helmet', status: statusFor('hardhat') },
+    { label: 'Vest', status: statusFor('vest') },
+    { label: 'Shoes', status: 'worn' },
   ]
-  const afsStatus = statuses.get('afs') ?? statuses.get('arc_flash_suit')
+  const afsEvidence = confidenceFor('afs')
+  const afsStatus = statuses.has('afs') || afsEvidence !== undefined
+    ? statusFor('afs')
+    : undefined
   if (afsStatus && afsStatus !== 'not_assessed' && afsStatus !== 'not_required') {
     requiredBadges.push({ label: 'AFS', status: afsStatus })
   }
-  const harnessStatus = statuses.get('harness')
-    ?? statuses.get('fullbody_harness')
-    ?? statuses.get('full_body_harness')
+  const harnessStatus = statusFor('harness')
   if (harnessStatus === 'worn') requiredBadges.push({ label: 'Harness', status: 'worn' })
   return requiredBadges
+}
+
+export function filterComplianceDetectionFrame(frame: LiveDetectionFrame): LiveDetectionFrame {
+  return {
+    ...frame,
+    detections: frame.detections.filter((detection) => {
+      const classTokens = normalizeKey(detection.className).split('_')
+      return !classTokens.includes('cone') && !classTokens.includes('machinery')
+    }),
+  }
+}
+
+function applyHighConfidencePPEDetections(frame: LiveDetectionFrame) {
+  const people = frame.detections.filter(isPersonDetection)
+  for (const detection of frame.detections) {
+    const item = ppeItems[normalizeKey(detection.className)]
+    if (
+      !item
+      || item === 'boots'
+      || detection.confidence === null
+      || detection.confidence < PPE_WORN_CONFIDENCE_THRESHOLD
+    ) {
+      continue
+    }
+
+    const matchingPerson = people
+      .filter((person) => (
+        detection.x >= person.x - person.width / 2
+        && detection.x <= person.x + person.width / 2
+        && detection.y >= person.y - person.height / 2
+        && detection.y <= person.y + person.height / 2
+      ))
+      .sort((left, right) => left.width * left.height - right.width * right.height)[0]
+    if (!matchingPerson) continue
+
+    const label = ppeBadgeLabels[item]
+    matchingPerson.ppe = [
+      ...matchingPerson.ppe.filter((badge) => badge.label !== label),
+      { label, status: 'worn' },
+    ]
+  }
 }
 
 function readTemporaryId(value: unknown): string | null {
@@ -171,7 +229,7 @@ export function readLiveDetectionFrame(data: unknown): LiveDetectionFrame | null
     if (!detectionId || !temporaryId) continue
     annotations.set(detectionId, {
       temporaryId,
-      ppe: readPPEBadges(entry.ppe),
+      ppe: readPPEBadges(entry.ppe, entry.evidence),
     })
   }
 
@@ -182,6 +240,7 @@ export function readLiveDetectionFrame(data: unknown): LiveDetectionFrame | null
     detection.temporaryId = annotation.temporaryId
     detection.ppe = annotation.ppe
   }
+  applyHighConfidencePPEDetections(frame)
   return frame
 }
 
@@ -343,11 +402,29 @@ export function drawDetectionAnnotations(
     const left = detection.x - detection.width / 2
     const top = detection.y - detection.height / 2
     const radius = Math.min(12, detection.width / 2, detection.height / 2)
+    const isPerson = isPersonDetection(detection)
+    const color = isPerson ? '#c2f970' : '#58d6ff'
     context.lineWidth = lineWidth
-    context.strokeStyle = '#c2f970'
+    context.strokeStyle = color
     context.beginPath()
     context.roundRect(left, top, detection.width, detection.height, radius)
     context.stroke()
+
+    const label = `${detection.className}${detection.confidence === null ? '' : ` ${Math.round(detection.confidence * 100)}%`}`
+    const fontSize = Math.max(11, Math.min(18, frame.width / 70))
+    context.font = `600 ${fontSize}px system-ui, sans-serif`
+    context.textBaseline = 'middle'
+    const labelWidth = Math.max(
+      0,
+      Math.min(frame.width - Math.max(0, left), context.measureText(label).width + 8),
+    )
+    const labelHeight = fontSize + 6
+    const labelLeft = Math.max(0, Math.min(left, frame.width - labelWidth))
+    const labelTop = Math.max(0, top - labelHeight)
+    context.fillStyle = 'rgb(0 0 0 / 78%)'
+    context.fillRect(labelLeft, labelTop, labelWidth, labelHeight)
+    context.fillStyle = color
+    context.fillText(label, labelLeft + 4, labelTop + labelHeight / 2, Math.max(0, labelWidth - 8))
   })
 }
 

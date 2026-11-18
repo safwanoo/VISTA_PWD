@@ -21,6 +21,7 @@ import {
   countDetectedPeople,
   drawDetectionAnnotations,
   drawLiveDetections,
+  filterComplianceDetectionFrame,
   readLiveDetectionFrame,
   smoothLiveDetectionFrame,
   type LiveDetection,
@@ -58,17 +59,6 @@ type MobileCameraPageProps = {
 
 type CameraExperience = 'live' | 'image'
 
-function getCenterCrop(sourceWidth: number, sourceHeight: number, targetAspectRatio: number) {
-  const sourceAspectRatio = sourceWidth / sourceHeight
-  if (sourceAspectRatio > targetAspectRatio) {
-    const width = sourceHeight * targetAspectRatio
-    return { x: (sourceWidth - width) / 2, y: 0, width, height: sourceHeight }
-  }
-
-  const height = sourceWidth / targetAspectRatio
-  return { x: 0, y: (sourceHeight - height) / 2, width: sourceWidth, height }
-}
-
 function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -102,12 +92,13 @@ function toReportPerson(
   const ppe: ComplianceReportPerson['ppe'] = {
     hardhat: 'unclear',
     vest: 'unclear',
-    boots: 'unclear',
+    boots: 'worn',
     harness: 'not_assessed',
     afs: 'not_assessed',
   }
   const ppeItemByLabel: Record<string, keyof ComplianceReportPerson['ppe']> = {
     hardhat: 'hardhat',
+    helmet: 'hardhat',
     vest: 'vest',
     shoes: 'boots',
     afs: 'afs',
@@ -118,7 +109,8 @@ function toReportPerson(
     if (item) ppe[item] = badge.status
   }
 
-  for (const item of ['hardhat', 'vest', 'boots'] as const) {
+  ppe.boots = 'worn'
+  for (const item of ['hardhat', 'vest'] as const) {
     if (ppe[item] === 'not_assessed') ppe[item] = 'unclear'
   }
 
@@ -127,8 +119,8 @@ function toReportPerson(
     ppe.vest = 'not_required'
   }
   const requiredStatuses = ppe.afs === 'worn'
-    ? [ppe.boots]
-    : [ppe.hardhat, ppe.vest, ppe.boots]
+    ? []
+    : [ppe.hardhat, ppe.vest]
   const status = requiredStatuses.includes('missing')
     ? 'noncompliant'
     : requiredStatuses.every((item) => item === 'worn')
@@ -147,7 +139,6 @@ export function MobileCameraPage({
   onModeChange,
   onReturnToModules,
 }: MobileCameraPageProps) {
-  const previewContainerRef = useRef<HTMLElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const detectionCanvasRef = useRef<HTMLCanvasElement>(null)
   const liveDetectionsRef = useRef<LiveDetectionFrame | null>(null)
@@ -183,40 +174,6 @@ export function MobileCameraPage({
   const [showEndAssessmentPrompt, setShowEndAssessmentPrompt] = useState(false)
   const [assessmentEnded, setAssessmentEnded] = useState(false)
   modeRef.current = mode
-
-  function getPreviewAspectRatio() {
-    const { clientWidth, clientHeight } = previewContainerRef.current ?? document.documentElement
-    return clientWidth > 0 && clientHeight > 0 ? clientWidth / clientHeight : window.innerWidth / window.innerHeight
-  }
-
-  async function cropImageToPreview(blob: Blob) {
-    const imageUrl = URL.createObjectURL(blob)
-    try {
-      const image = new Image()
-      image.src = imageUrl
-      await image.decode()
-      const crop = getCenterCrop(image.naturalWidth, image.naturalHeight, getPreviewAspectRatio())
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(crop.width))
-      canvas.height = Math.max(1, Math.round(crop.height))
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('The image could not be prepared for analysis. Please try again.')
-      context.drawImage(
-        image,
-        crop.x,
-        crop.y,
-        crop.width,
-        crop.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      )
-      return await canvasToJpeg(canvas)
-    } finally {
-      URL.revokeObjectURL(imageUrl)
-    }
-  }
 
   useEffect(() => {
     const video = videoRef.current
@@ -380,8 +337,11 @@ export function MobileCameraPage({
           if (requestId !== cameraRequest.current || forExperience !== 'live') return
 
           const rawDetectionFrame = readLiveDetectionFrame(data)
-          const detectionFrame = rawDetectionFrame
-            ? smoothLiveDetectionFrame(rawDetectionFrame, liveDetectionSmootherRef.current)
+          const filteredDetectionFrame = rawDetectionFrame && modeRef.current === 'compliance'
+            ? filterComplianceDetectionFrame(rawDetectionFrame)
+            : rawDetectionFrame
+          const detectionFrame = filteredDetectionFrame
+            ? smoothLiveDetectionFrame(filteredDetectionFrame, liveDetectionSmootherRef.current)
             : null
           if (!rawDetectionFrame) liveDetectionSmootherRef.current.clear()
           liveDetectionsRef.current = detectionFrame
@@ -484,17 +444,18 @@ export function MobileCameraPage({
 
         const frame = readLiveDetectionFrame(body)
         const reportFrame = frame && mode === 'compliance'
-          ? { ...frame, detections: frame.detections.filter(isPersonDetection) }
+          ? filterComplianceDetectionFrame(frame)
           : frame
+        const personDetections = reportFrame?.detections.filter(isPersonDetection) ?? []
         const personNumberOffset = personNumber
-        if (mode === 'compliance') personNumber += reportFrame?.detections.length ?? 0
+        if (mode === 'compliance') personNumber += personDetections.length
         images.push({
           imageNumber: index + 1,
           annotatedImageUrl: await createAnnotatedImageUrl(imageUrl, reportFrame),
           detections: reportFrame?.detections ?? [],
         })
         if (mode === 'compliance') {
-          reportFrame?.detections.forEach((detection, detectionIndex) => {
+          personDetections.forEach((detection, detectionIndex) => {
             people.push(toReportPerson(
               detection,
               `image-${index + 1}-${detection.detectionId ?? detectionIndex + 1}`,
@@ -535,7 +496,7 @@ export function MobileCameraPage({
           ppe: {
             hardhat: afsWorn ? 'not_required' : ppeStatus('hardhat', 'unclear'),
             vest: afsWorn ? 'not_required' : ppeStatus('vest', 'unclear'),
-            boots: ppeStatus('boots', 'unclear'),
+            boots: 'worn',
             harness: ppeStatus('harness', 'not_assessed'),
             afs: ppeStatus('afs', 'not_assessed'),
           },
@@ -624,10 +585,9 @@ export function MobileCameraPage({
       return
     }
 
-    const crop = getCenterCrop(video.videoWidth, video.videoHeight, getPreviewAspectRatio())
     const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(crop.width))
-    canvas.height = Math.max(1, Math.round(crop.height))
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
     const context = canvas.getContext('2d')
     if (!context) {
       setCameraError('The photo could not be captured. Please try again.')
@@ -636,17 +596,7 @@ export function MobileCameraPage({
 
     capturePending.current = true
     setIsCapturing(true)
-    context.drawImage(
-      video,
-      crop.x,
-      crop.y,
-      crop.width,
-      crop.height,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    )
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
     void canvasToJpeg(canvas).then((blob) => {
       capturePending.current = false
       setIsCapturing(false)
@@ -675,8 +625,7 @@ export function MobileCameraPage({
     const previousImageCount = capturedImageUrls.current.length
     for (const file of files.slice(0, remainingSlots)) {
       try {
-        const croppedImage = await cropImageToPreview(file)
-        addCapturedImage(croppedImage)
+        addCapturedImage(file)
       } catch (error) {
         errorMessage = error instanceof Error
           ? `${file.name}: ${error.message}`
@@ -706,7 +655,7 @@ export function MobileCameraPage({
   const checklistState = detectedPeopleWithoutPPEStatus > 0 ? 'noncompliant' : liveChecklist.state
 
   return (
-    <main aria-label="Camera" className="mobile-camera-fullscreen" ref={previewContainerRef}>
+    <main aria-label="Camera" className="mobile-camera-fullscreen">
       {stream && (
         <video autoPlay className="mobile-camera-media" muted playsInline ref={videoRef} />
       )}

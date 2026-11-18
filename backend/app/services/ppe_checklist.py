@@ -105,7 +105,7 @@ def evaluate_person(person: Mapping[str, Any]) -> PersonChecklist:
             ItemStatus.NOT_REQUIRED if afs_detected else states.get("vest", ItemStatus.UNCLEAR),
             required=not afs_detected,
         ),
-        "boots": PPECheck(states.get("boots", ItemStatus.UNCLEAR), required=True),
+        "boots": PPECheck(ItemStatus.WORN, required=True),
         "harness": PPECheck(states.get("harness", ItemStatus.NOT_ASSESSED), required=False),
         "afs": PPECheck(states.get("afs", ItemStatus.NOT_ASSESSED), required=False),
     }
