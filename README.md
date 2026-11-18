@@ -79,12 +79,15 @@ application authentication and request rate limits are in place.
 ### PPE checklist rules
 
 The backend checklist evaluator consumes Roboflow `person_ppe` entries. The
-current default requires a hardhat, safety vest, and safety boots. A detected
-arc-flash suit (AFS) automatically makes the hardhat and vest not required;
-boots remain required. A harness is recorded but is not part of compliance.
+current default requires a hardhat and safety vest. For now, safety boots are
+assumed worn, including when they are out of view. A detected arc-flash suit
+(AFS) automatically makes the hardhat and vest not required. A harness is
+recorded but is not part of compliance.
 Missing required PPE makes a person non-compliant, while unclear or unobserved
-required PPE leaves that person pending review. The person-based percentage is
-only calculated when all observed people have a resolved status.
+required PPE leaves that person pending review. An unclear PPE finding is
+treated as worn when its associated detection confidence is at least 75%.
+The person-based percentage is only calculated when all observed people have
+a resolved status.
 
 The backend evaluator handles one set of person observations at a time. The
 live camera's provisional compliance indicator accumulates observations by
@@ -95,7 +98,9 @@ review before finalizing results. Ending a compliance session opens a local
 report review with per-person PPE states and duplicate removal; the report is
 not persisted and is lost when leaving the review. Live mode displays the
 device camera preview with detection boxes drawn from the latest Roboflow data
-response, rather than displaying a second processed video stream.
+response, rather than displaying a second processed video stream. Image mode
+sends the full selected/captured image for inference and annotates every
+detection returned by the workflow.
 
 Linux or Mac environment 
 ```

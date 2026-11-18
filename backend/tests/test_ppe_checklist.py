@@ -27,10 +27,11 @@ class EvaluatePersonTests(unittest.TestCase):
         self.assertEqual(result.ppe["vest"].status, ItemStatus.MISSING)
 
     def test_unobserved_required_ppe_is_pending_not_assumed_missing(self) -> None:
-        result = evaluate_person({"ppe": {"hardhat": "worn", "vest": "worn"}})
+        result = evaluate_person({"ppe": {"hardhat": "worn"}})
 
         self.assertEqual(result.status, PersonStatus.PENDING)
-        self.assertEqual(result.ppe["boots"].status, ItemStatus.UNCLEAR)
+        self.assertEqual(result.ppe["vest"].status, ItemStatus.UNCLEAR)
+        self.assertEqual(result.ppe["boots"].status, ItemStatus.WORN)
 
     def test_afs_exempts_helmet_and_vest_but_not_boots(self) -> None:
         result = evaluate_person({
@@ -42,13 +43,13 @@ class EvaluatePersonTests(unittest.TestCase):
         self.assertEqual(result.ppe["vest"].status, ItemStatus.NOT_REQUIRED)
         self.assertTrue(result.ppe["boots"].required)
 
-    def test_missing_boots_remains_non_compliant_when_afs_is_worn(self) -> None:
+    def test_boots_are_temporarily_assumed_worn_even_when_reported_missing(self) -> None:
         result = evaluate_person({
             "ppe": {"afs": "worn", "boots": "missing"},
         })
 
-        self.assertEqual(result.status, PersonStatus.NON_COMPLIANT)
-        self.assertEqual(result.ppe["boots"].status, ItemStatus.MISSING)
+        self.assertEqual(result.status, PersonStatus.COMPLIANT)
+        self.assertEqual(result.ppe["boots"].status, ItemStatus.WORN)
 
     def test_harness_is_recorded_but_does_not_change_compliance(self) -> None:
         result = evaluate_person({

@@ -49,8 +49,8 @@ function personStatusLabel(status: ComplianceReportPerson['status']) {
 
 function getPersonPPEStatus(ppe: ComplianceReportPerson['ppe']): ComplianceReportPerson['status'] {
   const requiredItems: LivePPEItem[] = ppe.afs === 'worn'
-    ? ['boots']
-    : ['hardhat', 'vest', 'boots']
+    ? []
+    : ['hardhat', 'vest']
   const statuses = requiredItems.map((item) => ppe[item])
   if (statuses.includes('missing')) return 'noncompliant'
   if (statuses.every((status) => status === 'worn')) return 'compliant'
@@ -58,8 +58,9 @@ function getPersonPPEStatus(ppe: ComplianceReportPerson['ppe']): ComplianceRepor
 }
 
 function getDisplayedPPE(person: ComplianceReportPerson): ComplianceReportPerson['ppe'] {
-  if (person.ppe.afs !== 'worn') return person.ppe
-  return { ...person.ppe, hardhat: 'not_required', vest: 'not_required' }
+  const displayedPPE = { ...person.ppe, boots: 'worn' as const }
+  if (person.ppe.afs !== 'worn') return displayedPPE
+  return { ...displayedPPE, hardhat: 'not_required', vest: 'not_required' }
 }
 
 function isLivePPEStatus(value: string): value is LivePPEStatus {
@@ -111,6 +112,7 @@ async function createReportPdf(
   if (mode === 'compliance') {
     addLine('Assessment summary', { bold: true, size: 13 })
     addLine(`Images analyzed: ${images.length}`)
+    addLine('Temporary rule: safety boots are assumed worn, even when out of view.')
     addLine(`People included: ${people.length}`)
     addLine(`Compliance: ${summary.percentage}`)
     addLine(`Compliant: ${summary.compliant}   Not compliant: ${summary.nonCompliant}   Needs review: ${summary.pending}`)
@@ -322,6 +324,7 @@ export function MobileComplianceReportPage({
         {images.length > 0
           ? 'Review each person’s PPE results. You can correct uncertain findings or remove detections.'
           : 'Review the people observed in this session. Person labels are temporary and do not identify workers.'}
+        {!isHazardReport && ' Temporary rule: safety boots are marked worn even when out of view.'}
       </p>
 
       <section aria-label="Report summary" className="mobile-compliance-report-summary">
@@ -412,6 +415,7 @@ export function MobileComplianceReportPage({
                                     <select
                                       aria-label={`Person ${person.personNumber} ${ppeLabels[item]} status`}
                                       className={`mobile-compliance-report-ppe-select mobile-compliance-report-ppe-status--${displayedPPE[item]}`}
+                                      disabled={item === 'boots'}
                                       onChange={(event) => {
                                         const status = event.currentTarget.value
                                         if (isLivePPEStatus(status)) updatePPE(person.personId, item, status)
