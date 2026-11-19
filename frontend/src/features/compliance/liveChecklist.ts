@@ -19,6 +19,8 @@ export type LiveChecklistSummary = {
 export type TrackedPPE = Map<LivePPEItem, { status: LivePPEStatus; confidence: number }>
 type JsonRecord = Record<string, unknown>
 
+export const PPE_WORN_CONFIDENCE_THRESHOLD = 0.75
+
 const ppeAliases: Record<string, LivePPEItem> = {
   hardhat: 'hardhat',
   hard_hat: 'hardhat',
@@ -30,6 +32,7 @@ const ppeAliases: Record<string, LivePPEItem> = {
   safety_footwear: 'boots',
   harness: 'harness',
   full_body_harness: 'harness',
+  fullbody_harness: 'harness',
   afs: 'afs',
   arc_flash_suit: 'afs',
 }
@@ -60,18 +63,23 @@ function findPersonEntries(value: unknown, depth = 0): unknown[] {
   if (!isRecord(value)) return []
 
   if (Array.isArray(value.person_ppe)) return value.person_ppe
+  if (Array.isArray(value.person_ppe_raw)) return value.person_ppe_raw
 
   return ['serialized_output_data', 'predictions', 'data', 'outputs', 'results']
     .flatMap((key) => findPersonEntries(value[key], depth + 1))
 }
 
-function readConfidence(evidence: unknown): number {
+export function readPPEConfidence(evidence: unknown): number {
   if (!Array.isArray(evidence)) return 0
   const confidences = evidence.flatMap((item) => {
     if (!isRecord(item) || typeof item.confidence !== 'number' || !Number.isFinite(item.confidence)) return []
     return [item.confidence]
   })
   return confidences.length > 0 ? Math.max(...confidences) : 0
+}
+
+export function resolvePPEStatus(status: LivePPEStatus, confidence: number): LivePPEStatus {
+  return status === 'unclear' && confidence >= PPE_WORN_CONFIDENCE_THRESHOLD ? 'worn' : status
 }
 
 export function readLivePPEObservations(data: unknown): LivePPEObservation[] {
@@ -83,11 +91,16 @@ export function readLivePPEObservations(data: unknown): LivePPEObservation[] {
     const rawEvidence = isRecord(entry.evidence) ? entry.evidence : {}
     const ppe: LivePPEObservation['ppe'] = {}
 
-    for (const [rawName, rawStatus] of Object.entries(rawPPE)) {
+    const rawNames = new Set([...Object.keys(rawPPE), ...Object.keys(rawEvidence)])
+    for (const rawName of rawNames) {
       const item = ppeAliases[normalizeKey(rawName)]
-      if (!item || typeof rawStatus !== 'string') continue
-      const status = statusAliases[normalizeKey(rawStatus)] ?? 'unclear'
-      ppe[item] = { status, confidence: readConfidence(rawEvidence[item]) }
+      if (!item) continue
+      const rawStatus = rawPPE[rawName]
+      const status = typeof rawStatus === 'string'
+        ? statusAliases[normalizeKey(rawStatus)] ?? 'unclear'
+        : 'unclear'
+      const confidence = readPPEConfidence(rawEvidence[item] ?? rawEvidence[rawName])
+      ppe[item] = { status: resolvePPEStatus(status, confidence), confidence }
     }
 
     return [{ personId, ppe }]
@@ -133,7 +146,7 @@ export function summarizeLiveChecklist(
 
   for (const [personId, ppe] of people) {
     const afsWorn = ppe.get('afs')?.status === 'worn'
-    const requiredItems: LivePPEItem[] = afsWorn ? ['boots'] : ['hardhat', 'vest', 'boots']
+    const requiredItems: LivePPEItem[] = afsWorn ? [] : ['hardhat', 'vest']
     const requiredStatuses = requiredItems.map((item) => ppe.get(item)?.status)
 
     if (requiredStatuses.includes('missing')) {
