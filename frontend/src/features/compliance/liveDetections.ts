@@ -103,7 +103,7 @@ function readPPEBadges(value: unknown, evidence: unknown): LivePPEBadge[] {
   const requiredBadges: LivePPEBadge[] = [
     { label: 'Helmet', status: statusFor('hardhat') },
     { label: 'Vest', status: statusFor('vest') },
-    { label: 'Shoes', status: 'worn' },
+    { label: 'Shoes', status: 'not_assessed' },
   ]
   const afsEvidence = confidenceFor('afs')
   const afsStatus = statuses.has('afs') || afsEvidence !== undefined

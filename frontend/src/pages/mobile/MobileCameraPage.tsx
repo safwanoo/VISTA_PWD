@@ -32,6 +32,9 @@ import { connectors, webrtc } from '@roboflow/inference-sdk'
 
 const maxCapturedImages = 4
 const checklistIntervalMs = 500
+const stablePPEWindowMs = 1800
+const minimumStablePPEObservations = 4
+const maximumPPEObservationGapMs = 1500
 const connector = connectors.withProxyUrl('/api/roboflow/init-webrtc')
 type WebRTCConnection = Awaited<ReturnType<typeof webrtc.useStream>>
 
@@ -83,6 +86,32 @@ function isPersonDetection(detection: LiveDetection) {
   return className === 'person' || className === 'person_ppe'
 }
 
+type StablePPECandidate = { signature: string; startedAt: number; lastSeenAt: number; observations: number; ppe: TrackedPPE }
+
+function clonePPE(ppe: TrackedPPE): TrackedPPE {
+  return new Map(Array.from(ppe, ([item, value]) => [item, { ...value }]))
+}
+
+function ppeSignature(ppe: TrackedPPE) {
+  return (['hardhat', 'vest', 'afs'] as const)
+    .map((item) => `${item}:${ppe.get(item)?.status ?? 'unclear'}`)
+    .join('|')
+}
+
+async function captureAnnotatedVideoFrame(video: HTMLVideoElement, frame: LiveDetectionFrame): Promise<Blob> {
+  if (!video.videoWidth || !video.videoHeight) throw new Error('The live camera frame is not ready.')
+  const source = document.createElement('canvas')
+  source.width = video.videoWidth
+  source.height = video.videoHeight
+  source.getContext('2d')?.drawImage(video, 0, 0, source.width, source.height)
+  const image = new Image()
+  image.src = source.toDataURL('image/jpeg', 0.9)
+  await image.decode()
+  const annotated = document.createElement('canvas')
+  drawDetectionAnnotations(annotated, image, frame)
+  return canvasToJpeg(annotated)
+}
+
 function toReportPerson(
   detection: LiveDetection,
   id: string,
@@ -92,7 +121,7 @@ function toReportPerson(
   const ppe: ComplianceReportPerson['ppe'] = {
     hardhat: 'unclear',
     vest: 'unclear',
-    boots: 'worn',
+    boots: 'not_assessed',
     harness: 'not_assessed',
     afs: 'not_assessed',
   }
@@ -109,7 +138,6 @@ function toReportPerson(
     if (item) ppe[item] = badge.status
   }
 
-  ppe.boots = 'worn'
   for (const item of ['hardhat', 'vest'] as const) {
     if (ppe[item] === 'not_assessed') ppe[item] = 'unclear'
   }
@@ -152,6 +180,15 @@ export function MobileCameraPage({
   const connectionRef = useRef<WebRTCConnection | null>(null)
   const cameraInputRef = useRef<MediaStream | null>(null)
   const livePeopleRef = useRef(new Map<string, TrackedPPE>())
+  const stabilityCandidatesRef = useRef(new Map<string, StablePPECandidate>())
+  const stablePPEByPersonRef = useRef(new Map<string, TrackedPPE>())
+  const stableSignatureByPersonRef = useRef(new Map<string, string>())
+  const liveSnapshotUrlsRef = useRef(new Map<string, string>())
+  const reportImagesRef = useRef<ComplianceReportImage[]>([])
+  const pendingSnapshotTasksRef = useRef(new Set<Promise<void>>())
+  const pendingSnapshotPersonIdsRef = useRef(new Set<string>())
+  const nextLiveImageNumberRef = useRef(1)
+  const snapshotSessionRef = useRef(0)
   const hasUntrackedPeopleRef = useRef(false)
   const lastChecklistCheckAtRef = useRef(Number.NEGATIVE_INFINITY)
   const [stream, setStream] = useState<MediaStream | null>(null)
@@ -241,12 +278,21 @@ export function MobileCameraPage({
   useEffect(() => {
     if (previousMode.current === mode) return
     previousMode.current = mode
+    snapshotSessionRef.current += 1
     capturedImageUrls.current.forEach((url) => URL.revokeObjectURL(url))
     capturedImageUrls.current = []
+    liveSnapshotUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+    liveSnapshotUrlsRef.current.clear()
+    reportImagesRef.current = []
+    stabilityCandidatesRef.current.clear()
+    stablePPEByPersonRef.current.clear()
+    stableSignatureByPersonRef.current.clear()
+    nextLiveImageNumberRef.current = 1
     setCapturedImages([])
     setPreviewIndex(null)
     setCameraError('')
     setReportImages([])
+    reportImagesRef.current = []
     if (experience === 'live' && stream) {
       void (async () => {
         await stopCamera()
@@ -258,6 +304,8 @@ export function MobileCameraPage({
   useEffect(() => () => {
     cameraRequest.current += 1
     capturedImageUrls.current.forEach((url) => URL.revokeObjectURL(url))
+    liveSnapshotUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+    liveSnapshotUrlsRef.current.clear()
     cameraInputRef.current?.getTracks().forEach((track) => track.stop())
     cameraInputRef.current = null
     void connectionRef.current?.cleanup()
@@ -267,7 +315,12 @@ export function MobileCameraPage({
   async function startCamera(forExperience: CameraExperience = experience) {
     const requestId = ++cameraRequest.current
     if (forExperience === 'live') {
+      snapshotSessionRef.current += 1
       livePeopleRef.current.clear()
+      stabilityCandidatesRef.current.clear()
+      stablePPEByPersonRef.current.clear()
+      stableSignatureByPersonRef.current.clear()
+      pendingSnapshotPersonIdsRef.current.clear()
       hasUntrackedPeopleRef.current = false
       lastChecklistCheckAtRef.current = Number.NEGATIVE_INFINITY
       liveDetectionsRef.current = null
@@ -348,14 +401,71 @@ export function MobileCameraPage({
           setDetectedPersonCount(countDetectedPeople(detectionFrame))
 
           if (modeRef.current !== 'compliance') return
-
           const now = performance.now()
-          if (now - lastChecklistCheckAtRef.current < checklistIntervalMs) return
-          lastChecklistCheckAtRef.current = now
-
           const observations = readLivePPEObservations(data)
           const hasUntrackedPeople = mergeLivePPEObservations(livePeopleRef.current, observations)
           hasUntrackedPeopleRef.current = hasUntrackedPeopleRef.current || hasUntrackedPeople
+
+          const frame = detectionFrame
+          const video = videoRef.current
+          for (const observation of observations) {
+            const personId = observation.personId
+            if (!personId) continue
+            const current = new Map<LivePPEItem, { status: LivePPEStatus; confidence: number }>()
+            for (const [item, value] of Object.entries(observation.ppe) as Array<[LivePPEItem, { status: LivePPEStatus; confidence: number } | undefined]>) {
+              if (value) current.set(item, value)
+            }
+            const signature = ppeSignature(current)
+            const previous = stabilityCandidatesRef.current.get(personId)
+            const candidate = previous && previous.signature === signature && now - previous.lastSeenAt <= maximumPPEObservationGapMs
+              ? { ...previous, lastSeenAt: now, observations: previous.observations + 1, ppe: current }
+              : { signature, startedAt: now, lastSeenAt: now, observations: 1, ppe: current }
+            stabilityCandidatesRef.current.set(personId, candidate)
+            const personDetection = frame?.detections.find((detection) => isPersonDetection(detection) && detection.temporaryId === personId)
+            const alreadyCaptured = stableSignatureByPersonRef.current.get(personId) === signature
+            if (
+              !video || !frame || !personDetection || alreadyCaptured
+              || pendingSnapshotPersonIdsRef.current.has(personId)
+              || candidate.observations < minimumStablePPEObservations
+              || now - candidate.startedAt < stablePPEWindowMs
+            ) continue
+
+            pendingSnapshotPersonIdsRef.current.add(personId)
+            const snapshotSession = snapshotSessionRef.current
+            const task = (async () => {
+              try {
+                const blob = await captureAnnotatedVideoFrame(video, frame)
+                if (snapshotSessionRef.current !== snapshotSession || stabilityCandidatesRef.current.get(personId)?.signature !== signature) return
+                const oldUrl = liveSnapshotUrlsRef.current.get(personId)
+                if (oldUrl) URL.revokeObjectURL(oldUrl)
+                const url = URL.createObjectURL(blob)
+                liveSnapshotUrlsRef.current.set(personId, url)
+                stableSignatureByPersonRef.current.set(personId, signature)
+                stablePPEByPersonRef.current.set(personId, clonePPE(candidate.ppe))
+                const previousImage = reportImagesRef.current.find((image) => image.personId === personId)
+                const imageNumber = previousImage?.imageNumber ?? nextLiveImageNumberRef.current++
+                const snapshot: ComplianceReportImage = {
+                  imageNumber,
+                  personId,
+                  annotatedImageUrl: url,
+                  detections: frame.detections,
+                }
+                reportImagesRef.current = previousImage
+                  ? reportImagesRef.current.map((image) => image.personId === personId ? snapshot : image)
+                  : [...reportImagesRef.current, snapshot]
+                setReportImages(reportImagesRef.current)
+              } catch {
+                // Keep the assessment running; a later stable observation can retry.
+              } finally {
+                pendingSnapshotPersonIdsRef.current.delete(personId)
+              }
+            })()
+            pendingSnapshotTasksRef.current.add(task)
+            void task.finally(() => pendingSnapshotTasksRef.current.delete(task))
+          }
+
+          if (now - lastChecklistCheckAtRef.current < checklistIntervalMs) return
+          lastChecklistCheckAtRef.current = now
           const summary = summarizeLiveChecklist(livePeopleRef.current, hasUntrackedPeopleRef.current)
           setLiveChecklist((previous) => (
             previous.people.length === summary.people.length
@@ -405,8 +515,10 @@ export function MobileCameraPage({
     setIsStartingCamera(false)
     setAssessmentEnded(false)
     setExperience(next)
+    snapshotSessionRef.current += 1
     setCameraError('')
     setReportImages([])
+    reportImagesRef.current = []
     setPreviewIndex(null)
     setIsVideoReady(false)
     try {
@@ -466,6 +578,7 @@ export function MobileCameraPage({
         }
       }
 
+      reportImagesRef.current = images
       setReportImages(images)
       setReportPeople(people)
       setUntrackedDetectedPeople(0)
@@ -483,20 +596,23 @@ export function MobileCameraPage({
     setShowEndAssessmentPrompt(false)
     await stopCamera()
     if (modeRef.current === 'compliance') {
+      await Promise.allSettled(Array.from(pendingSnapshotTasksRef.current))
       const summary = summarizeLiveChecklist(livePeopleRef.current, hasUntrackedPeopleRef.current)
       const statuses = new Map(summary.people.map((person) => [person.personId, person.status]))
       const report = Array.from(livePeopleRef.current, ([personId, ppe], index) => {
-        const afsWorn = ppe.get('afs')?.status === 'worn'
-        const ppeStatus = (item: LivePPEItem, fallback: LivePPEStatus): LivePPEStatus => ppe.get(item)?.status ?? fallback
+        const finalPPE = stablePPEByPersonRef.current.get(personId) ?? ppe
+        const afsWorn = finalPPE.get('afs')?.status === 'worn'
+        const ppeStatus = (item: LivePPEItem, fallback: LivePPEStatus): LivePPEStatus => finalPPE.get(item)?.status ?? fallback
+        const image = reportImagesRef.current.find((entry) => entry.personId === personId)
         return {
           personId,
           personNumber: index + 1,
-          imageNumber: null,
+          imageNumber: image?.imageNumber ?? null,
           status: statuses.get(personId) ?? 'pending',
           ppe: {
             hardhat: afsWorn ? 'not_required' : ppeStatus('hardhat', 'unclear'),
             vest: afsWorn ? 'not_required' : ppeStatus('vest', 'unclear'),
-            boots: 'worn',
+            boots: 'not_assessed',
             harness: ppeStatus('harness', 'not_assessed'),
             afs: ppeStatus('afs', 'not_assessed'),
           },
@@ -509,14 +625,19 @@ export function MobileCameraPage({
   }
 
   function startNewAssessment() {
+    snapshotSessionRef.current += 1
     capturedImageUrls.current.forEach((url) => URL.revokeObjectURL(url))
     capturedImageUrls.current = []
     setCapturedImages([])
     setPreviewIndex(null)
+    liveSnapshotUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+    liveSnapshotUrlsRef.current.clear()
+    reportImagesRef.current = []
     setReportImages([])
     setReportPeople([])
     setAssessmentEnded(false)
     setExperience('live')
+    nextLiveImageNumberRef.current = 1
     void startCamera('live')
   }
 
@@ -795,6 +916,16 @@ export function MobileCameraPage({
       )}
 
       <section aria-label="Camera controls" className="mobile-camera-bottom-controls" hidden={assessmentEnded}>
+        {experience === 'live' && mode === 'compliance' && reportImages.length > 0 && (
+          <div aria-label="Stable person snapshots" className="mobile-live-snapshot-strip" aria-live="polite">
+            {reportImages.map((image) => (
+              <figure className="mobile-live-snapshot-tile" key={image.personId ?? image.imageNumber}>
+                <img alt={`Stable PPE snapshot for Roboflow ID ${image.personId}`} src={image.annotatedImageUrl} />
+                <figcaption>Person {image.imageNumber} · {image.personId}</figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
         {experience === 'image' && <div
           aria-label={`${capturedImages.length} of ${maxCapturedImages} images captured`}
           aria-live="polite"
