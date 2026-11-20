@@ -6,12 +6,14 @@ export type ComplianceReportPerson = {
   personId: string
   personNumber: number
   imageNumber: number | null
+  additionalImageNumbers?: number[]
   status: 'compliant' | 'noncompliant' | 'pending'
   ppe: Record<LivePPEItem, LivePPEStatus>
 }
 
 export type ComplianceReportImage = {
   imageNumber: number
+  personId?: string
   annotatedImageUrl: string
   detections: LiveDetection[]
 }
@@ -58,9 +60,29 @@ function getPersonPPEStatus(ppe: ComplianceReportPerson['ppe']): ComplianceRepor
 }
 
 function getDisplayedPPE(person: ComplianceReportPerson): ComplianceReportPerson['ppe'] {
-  const displayedPPE = { ...person.ppe, boots: 'worn' as const }
+  const displayedPPE = { ...person.ppe, boots: 'not_assessed' as const }
   if (person.ppe.afs !== 'worn') return displayedPPE
   return { ...displayedPPE, hardhat: 'not_required', vest: 'not_required' }
+}
+
+function getPersonImageNumbers(person: ComplianceReportPerson) {
+  return [...new Set([
+    ...(person.imageNumber === null ? [] : [person.imageNumber]),
+    ...(person.additionalImageNumbers ?? []),
+  ])]
+}
+
+async function imageUrlToDataUrl(imageUrl: string) {
+  if (imageUrl.startsWith('data:')) return imageUrl
+  const blob = await fetch(imageUrl).then((response) => response.blob())
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Could not read a report snapshot.'))
+    reader.onload = () => typeof reader.result === 'string'
+      ? resolve(reader.result)
+      : reject(new Error('Could not prepare a report snapshot.'))
+    reader.readAsDataURL(blob)
+  })
 }
 
 function isLivePPEStatus(value: string): value is LivePPEStatus {
@@ -112,7 +134,7 @@ async function createReportPdf(
   if (mode === 'compliance') {
     addLine('Assessment summary', { bold: true, size: 13 })
     addLine(`Images analyzed: ${images.length}`)
-    addLine('Temporary rule: safety boots are assumed worn, even when out of view.')
+    addLine('Safety shoes are not assessed until a shoe detector is available.')
     addLine(`People included: ${people.length}`)
     addLine(`Compliance: ${summary.percentage}`)
     addLine(`Compliant: ${summary.compliant}   Not compliant: ${summary.nonCompliant}   Needs review: ${summary.pending}`)
@@ -128,7 +150,7 @@ async function createReportPdf(
       ))
       ensureSpace(18 + visibleItems.length * 6)
       addLine(
-        `Person ${person.personNumber}${person.imageNumber === null ? '' : ` — Image ${person.imageNumber}`} — ${personStatus(person)}`,
+        `Person ${person.personNumber}${getPersonImageNumbers(person).length === 0 ? '' : ` — Image${getPersonImageNumbers(person).length === 1 ? '' : 's'} ${getPersonImageNumbers(person).join(', ')}`} — ${personStatus(person)}`,
         { bold: true, size: 11 },
       )
       for (const item of visibleItems) {
@@ -146,12 +168,13 @@ async function createReportPdf(
     y = margin
     addLine(`Image ${image.imageNumber}`, { bold: true, size: 14 })
     try {
-      const properties = document.getImageProperties(image.annotatedImageUrl)
+      const imageDataUrl = await imageUrlToDataUrl(image.annotatedImageUrl)
+      const properties = document.getImageProperties(imageDataUrl)
       const scale = Math.min(contentWidth / properties.width, 145 / properties.height)
       const width = properties.width * scale
       const height = properties.height * scale
       ensureSpace(height + 8)
-      document.addImage(image.annotatedImageUrl, properties.fileType, margin, y, width, height)
+      document.addImage(imageDataUrl, properties.fileType, margin, y, width, height)
       y += height + 8
     } catch (error) {
       console.error(`Could not add image ${image.imageNumber} to the report PDF:`, error)
@@ -163,7 +186,7 @@ async function createReportPdf(
         addLine(`${detection.className} ${index + 1}${detection.confidence === null ? '' : ` — ${Math.round(detection.confidence * 100)}% confidence`}`)
       }
     } else {
-      for (const person of people.filter((entry) => entry.imageNumber === image.imageNumber)) {
+      for (const person of people.filter((entry) => getPersonImageNumbers(entry).includes(image.imageNumber))) {
         const displayedPPE = getDisplayedPPE(person)
         const items: LivePPEItem[] = ['hardhat', 'vest', 'boots', 'afs', 'harness']
         const visibleItems = items.filter((item) => (
@@ -191,6 +214,7 @@ export function MobileComplianceReportPage({
 }: MobileComplianceReportPageProps) {
   const [removedPersonIds, setRemovedPersonIds] = useState<string[]>([])
   const [reviewedPeople, setReviewedPeople] = useState(people)
+  const [mergeSourceId, setMergeSourceId] = useState<string | null>(null)
   const [exitAction, setExitAction] = useState<'modules' | 'restart' | null>(null)
   const [reportActionMessage, setReportActionMessage] = useState('')
   const [reportActionError, setReportActionError] = useState('')
@@ -224,6 +248,56 @@ export function MobileComplianceReportPage({
         ? { ...person, ppe: { ...person.ppe, [item]: status } }
         : person
     )))
+  }
+
+  function mergePersonRecords(sourceId: string, targetId: string) {
+    const source = reviewedPeople.find((person) => person.personId === sourceId)
+    const target = reviewedPeople.find((person) => person.personId === targetId)
+    if (!source || !target || sourceId === targetId) return
+
+    const mergedPPE = {} as ComplianceReportPerson['ppe']
+    for (const item of Object.keys(ppeLabels) as LivePPEItem[]) {
+      const sourceStatus = source.ppe[item]
+      const targetStatus = target.ppe[item]
+      if (sourceStatus === targetStatus) mergedPPE[item] = sourceStatus
+      else if (sourceStatus === 'not_assessed' || sourceStatus === 'unclear') mergedPPE[item] = targetStatus
+      else if (targetStatus === 'not_assessed' || targetStatus === 'unclear') mergedPPE[item] = sourceStatus
+      else mergedPPE[item] = 'unclear'
+    }
+
+    const imageNumbers = [...new Set([
+      ...getPersonImageNumbers(target),
+      ...getPersonImageNumbers(source),
+    ])]
+    const [imageNumber = null, ...additionalImageNumbers] = imageNumbers
+    const mergedTarget: ComplianceReportPerson = {
+      ...target,
+      imageNumber,
+      additionalImageNumbers,
+      ppe: mergedPPE,
+      status: getPersonPPEStatus(mergedPPE),
+    }
+    setReviewedPeople((current) => current
+      .filter((person) => person.personId !== sourceId)
+      .map((person) => person.personId === targetId ? mergedTarget : person))
+    setRemovedPersonIds((current) => current.filter((id) => id !== sourceId && id !== targetId))
+    setMergeSourceId(null)
+  }
+
+  function renderMergeAction(person: ComplianceReportPerson, removed: boolean) {
+    if (removed) return null
+    if (mergeSourceId === person.personId) {
+      return <button className="mobile-compliance-report-link" onClick={() => setMergeSourceId(null)} type="button">Cancel duplicate selection</button>
+    }
+    if (mergeSourceId) {
+      const source = reviewedPeople.find((entry) => entry.personId === mergeSourceId)
+      return (
+        <button className="mobile-compliance-report-merge" onClick={() => mergePersonRecords(mergeSourceId, person.personId)} type="button">
+          Keep Person {person.personNumber}; merge Person {source?.personNumber ?? '?'} here
+        </button>
+      )
+    }
+    return <button className="mobile-compliance-report-link" onClick={() => setMergeSourceId(person.personId)} type="button">Mark as possible duplicate</button>
   }
 
   function addOptionalPPE(personId: string, item: 'afs' | 'harness') {
@@ -322,9 +396,9 @@ export function MobileComplianceReportPage({
 
       <p className="mobile-compliance-report-intro">
         {images.length > 0
-          ? 'Review each person’s PPE results. You can correct uncertain findings or remove detections.'
+          ? 'Review each person’s PPE results, merge duplicate IDs, and correct uncertain findings.'
           : 'Review the people observed in this session. Person labels are temporary and do not identify workers.'}
-        {!isHazardReport && ' Temporary rule: safety boots are marked worn even when out of view.'}
+        {!isHazardReport && ' Safety shoes remain not assessed until a detector is trained.'}
       </p>
 
       <section aria-label="Report summary" className="mobile-compliance-report-summary">
@@ -352,6 +426,12 @@ export function MobileComplianceReportPage({
         )}
       </section>
 
+      {mergeSourceId && (
+        <p className="mobile-compliance-report-merge-prompt" role="status">
+          Person {reviewedPeople.find((person) => person.personId === mergeSourceId)?.personNumber} is selected as a duplicate. Choose the person record to keep.
+        </p>
+      )}
+
       {images.length > 0 ? (
         <section aria-label="Analyzed image evidence" className="mobile-compliance-report-images">
           {images.map((image) => (
@@ -370,7 +450,7 @@ export function MobileComplianceReportPage({
                     Confirm or correct each PPE status. Changes update the summary above.
                   </p>
                   <div className="mobile-compliance-report-people">
-                    {reviewedPeople.filter((person) => person.imageNumber === image.imageNumber).map((person) => {
+                    {reviewedPeople.filter((person) => getPersonImageNumbers(person).includes(image.imageNumber)).map((person) => {
                     const removed = removedIds.has(person.personId)
                     const status = getPersonPPEStatus(person.ppe)
                     const displayedPPE = getDisplayedPPE(person)
@@ -405,6 +485,7 @@ export function MobileComplianceReportPage({
                             </button>
                           )}
                         </header>
+                        {renderMergeAction(person, removed)}
                         {!removed && (
                           <>
                             <dl className="mobile-compliance-report-ppe">
@@ -426,6 +507,7 @@ export function MobileComplianceReportPage({
                                       <option value="missing">Missing</option>
                                       <option value="unclear">Needs review</option>
                                       <option value="not_required">Not required</option>
+                                      <option value="not_assessed">Not assessed</option>
                                     </select>
                                     {(item === 'afs' || item === 'harness') && (
                                       <button
@@ -487,9 +569,36 @@ export function MobileComplianceReportPage({
         </p>
       ) : null}
 
+      {images.length > 0 && reviewedPeople.some((person) => getPersonImageNumbers(person).length === 0) && (
+        <section aria-label="People awaiting stable snapshot" className="mobile-compliance-report-people">
+          <h2>Pending snapshot</h2>
+          <p className="mobile-compliance-report-review-hint">These Roboflow IDs did not have a stable PPE state long enough for automatic capture. Review their current checklist manually.</p>
+          {reviewedPeople.filter((person) => getPersonImageNumbers(person).length === 0).map((person) => {
+            const removed = removedIds.has(person.personId)
+            return (
+              <article className={`mobile-compliance-report-person ${removed ? 'mobile-compliance-report-person--removed' : ''}`} key={person.personId}>
+                <header className="mobile-compliance-report-person-header">
+                  <div>
+                    <h2>Person {person.personNumber} · {person.personId}</h2>
+                    <span className={`mobile-compliance-report-status mobile-compliance-report-status--${person.status}`}>{personStatusLabel(person.status)}</span>
+                  </div>
+                  {removed ? (
+                    <button className="mobile-compliance-report-link" onClick={() => restorePerson(person.personId)} type="button">Restore</button>
+                  ) : (
+                    <button className="mobile-compliance-report-remove" onClick={() => removePerson(person.personId)} type="button">Remove duplicate</button>
+                  )}
+                </header>
+                {renderMergeAction(person, removed)}
+                <p className="mobile-compliance-report-review-hint">No stable image was captured for this ID.</p>
+              </article>
+            )
+          })}
+        </section>
+      )}
+
       {images.length === 0 && people.length > 0 && (
         <div aria-label="People in this assessment" className="mobile-compliance-report-people">
-          {people.map((person, index) => {
+          {reviewedPeople.map((person, index) => {
             const removed = removedIds.has(person.personId)
             return (
               <article
@@ -513,6 +622,7 @@ export function MobileComplianceReportPage({
                     </button>
                   )}
                 </header>
+                {renderMergeAction(person, removed)}
                 <dl className="mobile-compliance-report-ppe">
                   {(Object.keys(ppeLabels) as LivePPEItem[]).map((item) => (
                     <div className="mobile-compliance-report-ppe-row" key={item}>
@@ -542,7 +652,7 @@ export function MobileComplianceReportPage({
       )}
       {!isHazardReport && (
         <p className="mobile-compliance-report-note">
-          Required PPE: hardhat, safety vest, and safety boots. A worn arc-flash suit exempts the hardhat and vest; boots remain required. Harness is recorded but does not affect compliance.
+          Helmet and vest are assessed. Safety shoes are not assessed until a shoe detector is available. A worn arc-flash suit exempts the helmet and vest; harness is recorded but does not affect compliance.
         </p>
       )}
       <p className="mobile-compliance-report-unsaved">

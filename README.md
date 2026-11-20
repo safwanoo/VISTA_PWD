@@ -79,8 +79,8 @@ application authentication and request rate limits are in place.
 ### PPE checklist rules
 
 The backend checklist evaluator consumes Roboflow `person_ppe` entries. The
-current default requires a hardhat and safety vest. For now, safety boots are
-assumed worn, including when they are out of view. A detected arc-flash suit
+current default requires a hardhat and safety vest. Safety shoes are marked
+not assessed until a shoe detector is available. A detected arc-flash suit
 (AFS) automatically makes the hardhat and vest not required. A harness is
 recorded but is not part of compliance.
 Missing required PPE makes a person non-compliant, while unclear or unobserved
